@@ -1,10 +1,10 @@
 /**
  * Versión de producto de Dinamic OS.
  *
- * Formato: «Alpha YY.DDMM.HHMM»
+ * Formato: «Alpha YY.MMDD.HHSS»
  *   YY   → año con dos dígitos
- *   DDMM → día y mes (dos dígitos cada uno)
- *   HHMM → hora y minuto en formato de 24 horas
+ *   MMDD → mes y día (dos dígitos cada uno, de enero a diciembre)
+ *   HHSS → hora (formato 24 h) y segundos
  *
  * La fuente de verdad es el archivo VERSION en la raíz del repositorio
  * (se regenera con `npm run version`). Si no existe o no es válido se calcula
@@ -22,12 +22,12 @@ function pad(value) {
   return String(value).padStart(2, '0');
 }
 
-/** Construye una versión «Alpha YY.DDMM.HHMM» a partir de una fecha (hora local). */
+/** Construye una versión «Alpha YY.MMDD.HHSS» a partir de una fecha (hora local). */
 export function formatVersion(date = new Date()) {
   const yy = pad(date.getFullYear() % 100);
-  const ddmm = `${pad(date.getDate())}${pad(date.getMonth() + 1)}`;
-  const hhmm = `${pad(date.getHours())}${pad(date.getMinutes())}`;
-  return `Alpha ${yy}.${ddmm}.${hhmm}`;
+  const mmdd = `${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
+  const hhss = `${pad(date.getHours())}${pad(date.getSeconds())}`;
+  return `Alpha ${yy}.${mmdd}.${hhss}`;
 }
 
 /** Lee la versión del archivo VERSION; si no es válido, usa la fecha actual. */

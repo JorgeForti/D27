@@ -74,3 +74,73 @@ export const APP_SETTING_LABELS = Object.freeze({
   alwaysOnTop: 'Siempre por encima',
   notifications: 'Notificaciones',
 });
+
+/* ───────────────────────────── Usuarios y accesos ───────────────────────────── */
+
+/**
+ * Catálogo de accesos (permisos) que se pueden asignar a los usuarios.
+ * Es extensible: para añadir un acceso nuevo basta con agregar una entrada aquí
+ * (y, si protege una ruta, exigirla con `requirePermission('id')` en app.js).
+ * Los administradores reciben siempre todos los accesos, incluidos los nuevos.
+ */
+export const PERMISSIONS = Object.freeze([
+  Object.freeze({
+    id: 'sistema.access',
+    label: 'Acceder a Sistema',
+    description: 'Abrir la aplicación SISTEMA y consultar sus secciones.',
+    group: 'Aplicaciones',
+  }),
+  Object.freeze({
+    id: 'sistema.preferences',
+    label: 'Cambiar apariencia y escritorio',
+    description: 'Modificar apariencia, fondo de pantalla, Dock, reloj y efectos del escritorio.',
+    group: 'Sistema',
+  }),
+  Object.freeze({
+    id: 'sistema.apps',
+    label: 'Configurar aplicaciones',
+    description: 'Activar, desactivar o restablecer los ajustes de las aplicaciones instaladas.',
+    group: 'Sistema',
+  }),
+  Object.freeze({
+    id: 'sistema.users',
+    label: 'Gestionar usuarios y accesos',
+    description: 'Crear, modificar y eliminar usuarios y decidir qué accesos tiene cada uno.',
+    group: 'Usuarios',
+  }),
+]);
+
+export const PERMISSION_IDS = Object.freeze(PERMISSIONS.map((permission) => permission.id));
+
+/**
+ * Acceso mínimo necesario para abrir cada aplicación. Las apps que no aparecen
+ * aquí están disponibles para cualquier usuario autenticado.
+ */
+export const APP_ACCESS_PERMISSIONS = Object.freeze({
+  sistema: 'sistema.access',
+});
+
+/** Accesos que dependen de poder abrir SISTEMA: implican también `sistema.access`. */
+export const SISTEMA_PERMISSION_PREFIX = 'sistema.';
+
+/** Cuenta inicial que se crea la primera vez que se prepara la base de datos. */
+export const DEFAULT_ADMIN = Object.freeze({
+  username: 'admin',
+  displayName: 'Administrador',
+  password: 'DinamicOS!2025',
+});
+
+/** Duración de una sesión iniciada (en horas). */
+export const SESSION_TTL_HOURS = 12;
+
+/** true si el usuario tiene el acceso indicado (los administradores tienen todos). */
+export function hasPermission(user, permission) {
+  if (!user) return false;
+  return user.isAdmin === true || (Array.isArray(user.permissions) && user.permissions.includes(permission));
+}
+
+/** true si el usuario puede abrir la aplicación indicada. */
+export function canAccessApp(user, appId) {
+  const required = APP_ACCESS_PERMISSIONS[appId];
+  return !required || hasPermission(user, required);
+}

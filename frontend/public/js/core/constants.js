@@ -1,6 +1,6 @@
 /** Constantes de interfaz compartidas por el shell y las aplicaciones. */
 
-/** Versión de producto con formato «Alpha YY.DDMM.HHMM» (la publica el servidor). */
+/** Versión de producto con formato «Alpha YY.MMDD.HHSS» (la publica el servidor). */
 export const APP_VERSION = window.__DINAMIC_CONFIG__?.version || 'Alpha';
 
 export const WALLPAPERS = Object.freeze([

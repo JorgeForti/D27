@@ -1,6 +1,6 @@
 /**
  * Genera la versión de producto de Dinamic OS con el formato
- * «Alpha YY.DDMM.HHMM» a partir de la fecha y hora local actuales y la
+ * «Alpha YY.MMDD.HHSS» a partir de la fecha y hora local actuales y la
  * sincroniza en todos los sitios donde vive:
  *
  *   - VERSION (archivo raíz; fuente de verdad que leen backend y frontend)
@@ -8,19 +8,26 @@
  *     (proyecto privado: npm admite aquí la versión de producto tal cual)
  *   - frontend/public/sw.js (nombre de la caché del service worker)
  *
- * Uso: npm run version
+ * Uso:
+ *   npm run version                              → usa la fecha y hora actuales
+ *   npm run version -- "Alpha 26.1227.1135"      → fija una versión concreta
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { formatVersion } from '../backend/src/version.js';
+import { formatVersion, VERSION_PATTERN } from '../backend/src/version.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 
-const version = formatVersion(new Date());
+const requested = process.argv.slice(2).join(' ').trim();
+if (requested && !VERSION_PATTERN.test(requested)) {
+  console.error(`✗ Versión no válida: «${requested}». Usa el formato «Alpha YY.MMDD.HHSS».`);
+  process.exit(1);
+}
+const version = requested || formatVersion(new Date());
 // Misma versión en minúsculas y sin espacios para el nombre de la caché PWA:
-//   Alpha 26.2712.1036  →  dinamic-os-alpha-26.2712.1036
+//   Alpha 26.1227.1036  →  dinamic-os-alpha-26.1227.1036
 const cacheVersion = `dinamic-os-${version.toLowerCase().replace(/\s+/g, '-')}`;
 
 await writeFile(path.join(root, 'VERSION'), `${version}\n`, 'utf8');

@@ -1,6 +1,6 @@
 {
   "name": "dinamic-os",
-  "version": "Alpha 26.2712.1043",
+  "version": "Alpha 26.1227.1135",
   "private": true,
   "description": "Dinamic OS — escritorio multi-aplicaciones tipo macOS: backend (Express 5 + SQL Server) y frontend (JS vanilla + PWA) separados, con HTTP/HTTPS local.",
   "type": "module",

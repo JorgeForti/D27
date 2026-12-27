@@ -81,3 +81,54 @@ BEGIN
     );
 END;
 GO
+
+-- ───────────────────────────── Usuarios, accesos y sesiones ─────────────────────────────
+-- Las cuentas nunca guardan la clave en claro: solo el hash scrypt (backend/src/security.js).
+-- Los administradores (is_admin = 1) tienen siempre todos los accesos del catálogo;
+-- el resto recibe los permisos concedidos en dbo.user_permissions.
+IF OBJECT_ID(N'dbo.users', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.users (
+        id            INT IDENTITY(1,1) NOT NULL,
+        username      NVARCHAR(24)    NOT NULL,
+        display_name  NVARCHAR(60)    NOT NULL,
+        password_hash NVARCHAR(200)   NOT NULL,
+        is_admin      BIT             NOT NULL CONSTRAINT DF_users_admin DEFAULT 0,
+        active        BIT             NOT NULL CONSTRAINT DF_users_active DEFAULT 1,
+        last_login_at DATETIME2(3)    NULL,
+        created_at    DATETIME2(3)    NOT NULL CONSTRAINT DF_users_created DEFAULT SYSUTCDATETIME(),
+        updated_at    DATETIME2(3)    NOT NULL CONSTRAINT DF_users_updated DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_users PRIMARY KEY CLUSTERED (id),
+        CONSTRAINT UQ_users_username UNIQUE (username)
+    );
+END;
+GO
+
+IF OBJECT_ID(N'dbo.user_permissions', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.user_permissions (
+        user_id     INT             NOT NULL,
+        permission  NVARCHAR(64)    NOT NULL,
+        granted_at  DATETIME2(3)    NOT NULL CONSTRAINT DF_user_permissions_granted DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_user_permissions PRIMARY KEY CLUSTERED (user_id, permission),
+        CONSTRAINT FK_user_permissions_user FOREIGN KEY (user_id) REFERENCES dbo.users(id) ON DELETE CASCADE
+    );
+END;
+GO
+
+IF OBJECT_ID(N'dbo.user_sessions', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.user_sessions (
+        id           BIGINT IDENTITY(1,1) NOT NULL,
+        user_id      INT             NOT NULL,
+        token_hash   CHAR(64)        NOT NULL,
+        expires_at   DATETIME2(3)    NOT NULL,
+        created_at   DATETIME2(3)    NOT NULL CONSTRAINT DF_user_sessions_created DEFAULT SYSUTCDATETIME(),
+        last_seen_at DATETIME2(3)    NULL,
+        CONSTRAINT PK_user_sessions PRIMARY KEY CLUSTERED (id),
+        CONSTRAINT UQ_user_sessions_token UNIQUE (token_hash),
+        CONSTRAINT FK_user_sessions_user FOREIGN KEY (user_id) REFERENCES dbo.users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IX_user_sessions_user ON dbo.user_sessions (user_id);
+END;
+GO
