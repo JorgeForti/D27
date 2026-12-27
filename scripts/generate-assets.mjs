@@ -13,8 +13,8 @@ import sharp from 'sharp';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
-const iconsDir = path.join(root, 'public/assets/icons');
-const wallpapersDir = path.join(root, 'public/assets/wallpapers');
+const iconsDir = path.join(root, 'frontend/public/assets/icons');
+const wallpapersDir = path.join(root, 'frontend/public/assets/wallpapers');
 const wallpaperSrcDir = path.join(__dirname, 'assets/wallpapers');
 
 await Promise.all([
@@ -513,4 +513,4 @@ for (const { id, svg } of wallpaperSpecs) {
     .toFile(path.join(wallpapersDir, `${id}.jpg`));
 }
 
-console.log('✓ Iconos PWA, marca y fondos generados en public/assets');
+console.log('✓ Iconos PWA, marca y fondos generados en frontend/public/assets');

@@ -1,9 +1,11 @@
 /**
  * Dinamic OS · proceso principal de Electron.
  *
- * Arranca el mismo servidor Express + SQL Server que usa la PWA en un puerto
- * local libre (127.0.0.1) y abre el escritorio en una ventana nativa. Así la
- * versión de escritorio y la web comparten el 100 % del código.
+ * Arranca los dos módulos del proyecto en puertos locales libres (127.0.0.1):
+ *   - backend  (API Express + SQL Server)
+ *   - frontend (servidor del escritorio y la PWA)
+ * y abre el frontend en una ventana nativa, apuntando a la API embebida. Así
+ * la versión de escritorio y la web comparten el 100 % del código.
  *
  * Uso:
  *   npm run desktop:install   (una sola vez, descarga Electron)
@@ -22,15 +24,19 @@ const { app, BrowserWindow, dialog, shell } = require('electron');
 
 const isDev = !app.isPackaged;
 const ROOT = path.resolve(__dirname, '..');
-const SERVER_ENTRY = pathToFileURL(path.join(ROOT, 'server', 'app.js')).href;
+const BACKEND_ENTRY = pathToFileURL(path.join(ROOT, 'backend', 'src', 'app.js')).href;
+const BACKEND_DB = pathToFileURL(path.join(ROOT, 'backend', 'src', 'db.js')).href;
+const FRONTEND_ENTRY = pathToFileURL(path.join(ROOT, 'frontend', 'server', 'index.js')).href;
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
 /** @type {import('node:http').Server | null} */
-let httpServer = null;
+let backendServer = null;
+/** @type {import('node:http').Server | null} */
+let frontendServer = null;
 /** @type {NodeJS.Timeout | null} */
 let reconnectTimer = null;
-/** @type {(typeof import('../server/db.js')) | null} */
+/** @type {(typeof import('../backend/src/db.js')) | null} */
 let dbModule = null;
 let cleanedUp = false;
 let cleaningUp = false;
@@ -54,13 +60,24 @@ async function boot() {
     app.setAppUserModelId('com.dinamic.os');
   }
 
-  // El servidor y la base de datos se cargan como ESM (el resto del proyecto).
-  const { startServer } = await import(SERVER_ENTRY);
-  dbModule = await import(pathToFileURL(path.join(ROOT, 'server', 'db.js')).href);
+  // Los dos módulos se cargan como ESM (el resto del proyecto).
+  const { startServer: startBackend } = await import(BACKEND_ENTRY);
+  const { startServer: startFrontend } = await import(FRONTEND_ENTRY);
+  dbModule = await import(BACKEND_DB);
 
-  // Puerto 0 = puerto libre asignado por el sistema; solo escucha en localhost.
-  const started = await startServer({ port: 0, host: '127.0.0.1', silent: true });
-  httpServer = started.server;
+  // Puerto 0 = puerto libre asignado por el sistema; solo se escucha en localhost.
+  // En Electron se usa HTTP local (sin avisos de certificado) dentro del proceso.
+  const backend = await startBackend({ port: 0, host: '127.0.0.1', https: false, silent: true });
+  backendServer = backend.server;
+
+  const frontend = await startFrontend({
+    port: 0,
+    host: '127.0.0.1',
+    https: false,
+    silent: true,
+    apiUrl: `${backend.url}/api`,
+  });
+  frontendServer = frontend.server;
 
   // Si SQL Server no está disponible al abrir, se reintenta cada 5 s en segundo plano.
   reconnectTimer = setInterval(() => {
@@ -68,7 +85,7 @@ async function boot() {
   }, 5000);
   reconnectTimer.unref();
 
-  createWindow(started.url);
+  createWindow(frontend.url);
 }
 
 function createWindow(url) {
@@ -144,10 +161,11 @@ async function cleanup() {
     clearInterval(reconnectTimer);
     reconnectTimer = null;
   }
-  if (httpServer) {
-    const server = httpServer;
-    httpServer = null;
-    await new Promise((resolve) => server.close(resolve));
+  const servers = [frontendServer, backendServer];
+  frontendServer = null;
+  backendServer = null;
+  for (const server of servers) {
+    if (server) await new Promise((resolve) => server.close(resolve));
   }
   if (dbModule) {
     await dbModule.closeDatabase().catch(() => {});
@@ -160,7 +178,7 @@ app.on('window-all-closed', () => {
   app.quit();
 });
 
-// Antes de salir, cerramos el servidor HTTP y el pool de SQL Server con calma.
+// Antes de salir, cerramos los servidores locales y el pool de SQL Server con calma.
 app.on('before-quit', (event) => {
   if (cleanedUp) return;
   event.preventDefault();

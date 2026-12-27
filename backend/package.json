@@ -1,0 +1,23 @@
+{
+  "name": "@dinamic-os/backend",
+  "version": "Alpha 26.2712.1043",
+  "private": true,
+  "description": "Dinamic OS · Backend: API REST (Express 5) + SQL Server, con HTTP/HTTPS local.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "certs": "node src/certs.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "mssql": "^12.8.9",
+    "selfsigned": "^5.5.0"
+  }
+}

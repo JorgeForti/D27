@@ -1,5 +1,13 @@
 node_modules/
+certs/*
+!certs/.gitkeep
 .env
+backend/.env
+frontend/.env
+backend/certs/*
+!backend/certs/.gitkeep
+frontend/certs/*
+!frontend/certs/.gitkeep
 .DS_Store
 *.log
 dist/
