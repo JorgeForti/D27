@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#07123d"/>
+    <stop offset=".34" stop-color="#1d2fa0"/>
+    <stop offset=".64" stop-color="#7b2bc7"/>
+    <stop offset=".86" stop-color="#ef4e8f"/>
+    <stop offset="1" stop-color="#ff8e5e"/>
+  </linearGradient>
+  <linearGradient id="r1" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#4fa8ff" stop-opacity="0"/>
+    <stop offset=".25" stop-color="#57c4ff"/>
+    <stop offset=".55" stop-color="#8a6bff"/>
+    <stop offset=".8" stop-color="#ff5fa2"/>
+    <stop offset="1" stop-color="#ffb35c" stop-opacity=".2"/>
+  </linearGradient>
+  <linearGradient id="r2" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#ffb15c" stop-opacity="0"/>
+    <stop offset=".35" stop-color="#ff7b6b"/>
+    <stop offset=".7" stop-color="#ff4fa3"/>
+    <stop offset="1" stop-color="#b95cff" stop-opacity=".1"/>
+  </linearGradient>
+  <linearGradient id="r3" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#2f6bff" stop-opacity="0"/>
+    <stop offset=".45" stop-color="#53b7ff"/>
+    <stop offset=".8" stop-color="#9b7bff"/>
+    <stop offset="1" stop-color="#ff8ac2" stop-opacity=".1"/>
+  </linearGradient>
+  <linearGradient id="vignette" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#050a2a" stop-opacity=".28"/>
+    <stop offset=".35" stop-color="#050a2a" stop-opacity="0"/>
+    <stop offset=".75" stop-color="#070518" stop-opacity=".12"/>
+    <stop offset="1" stop-color="#060416" stop-opacity=".58"/>
+  </linearGradient>
+  <filter id="blurXL" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="150"/></filter>
+  <filter id="blurL" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="80"/></filter>
+  <filter id="blurS" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="16"/></filter>
+  <filter id="blurXS" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="4"/></filter>
+</defs>
+<rect width="1920" height="1080" fill="url(#bg)"/>
+<g filter="url(#blurXL)">
+  <ellipse cx="230" cy="170" rx="760" ry="520" fill="#ff9a4d" opacity=".62"/>
+  <ellipse cx="1730" cy="930" rx="820" ry="620" fill="#ff3d86" opacity=".62"/>
+  <ellipse cx="1010" cy="540" rx="620" ry="330" fill="#5f7dff" opacity=".55"/>
+  <ellipse cx="1500" cy="80" rx="520" ry="260" fill="#ffd36e" opacity=".38"/>
+  <ellipse cx="520" cy="860" rx="560" ry="330" fill="#2d6dff" opacity=".55"/>
+</g>
+<g filter="url(#blurS)">
+  <path d="M-140 760C250 470 580 930 1010 650S1590 250 2060 460" fill="none" stroke="url(#r1)" stroke-width="190" stroke-linecap="round" opacity=".7"/>
+  <path d="M-160 400C260 610 560 260 980 420S1580 760 2080 600" fill="none" stroke="url(#r2)" stroke-width="130" stroke-linecap="round" opacity=".55"/>
+  <path d="M-120 980C340 840 620 1060 1060 900S1700 720 2060 850" fill="none" stroke="url(#r3)" stroke-width="120" stroke-linecap="round" opacity=".58"/>
+</g>
+<g filter="url(#blurXS)">
+  <path d="M-100 752C260 480 590 900 1010 640S1590 268 2040 460" fill="none" stroke="url(#r1)" stroke-width="16" stroke-linecap="round" opacity=".55"/>
+  <path d="M-100 430C270 610 560 290 960 430S1570 750 2040 610" fill="none" stroke="url(#r2)" stroke-width="9" stroke-linecap="round" opacity=".42"/>
+  <path d="M120 1040C450 920 700 1010 1040 890S1630 770 1990 860" fill="none" stroke="#ffd9ec" stroke-width="6" stroke-linecap="round" opacity=".3"/>
+</g>
+<rect width="1920" height="1080" fill="url(#vignette)"/>
+</svg>

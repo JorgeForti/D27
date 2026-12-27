@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Dinamic OS">
+
+  <defs>
+    <linearGradient id="bg" x1="56" y1="28" x2="456" y2="492" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4c8dff"/>
+      <stop offset=".46" stop-color="#6a5bfb"/>
+      <stop offset="1" stop-color="#c43cf1"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#9fd0ff" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#9fd0ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#ff6aa8" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#ff6aa8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tileA" x1="194" y1="258" x2="282" y2="344" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#42a5ff"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="tileB" x1="290" y1="258" x2="378" y2="344" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff6b9d"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <linearGradient id="orb" x1="384" y1="132" x2="432" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffd36e"/>
+      <stop offset="1" stop-color="#ff7a4d"/>
+    </linearGradient>
+    <filter id="winShadow" x="50" y="90" width="430" height="360" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="22" stdDeviation="20" flood-color="#190a55" flood-opacity=".38"/>
+    </filter>
+    <filter id="orbShadow" x="340" y="90" width="140" height="140" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="10" stdDeviation="9" flood-color="#27085e" flood-opacity=".38"/>
+    </filter>
+    <clipPath id="squircle"><rect width="512" height="512" rx="116"/></clipPath>
+  </defs>
+  <g clip-path="url(#squircle)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <circle cx="92" cy="54" r="270" fill="url(#glowA)"/>
+    <circle cx="486" cy="474" r="280" fill="url(#glowB)"/>
+    <path d="M-30 430C110 340 220 470 350 392S560 300 560 300v260H-30z" fill="#ffffff" fill-opacity=".08"/>
+    <path d="M-30 470C130 380 250 500 390 432S560 360 560 360v220H-30z" fill="#ffffff" fill-opacity=".07"/>
+  </g>
+  <rect x="1" y="1" width="510" height="510" rx="115" fill="none" stroke="#ffffff" stroke-opacity=".26" stroke-width="2"/>
+
+  <g filter="url(#winShadow)">
+    <rect x="108" y="140" width="238" height="180" rx="34" fill="#ffffff" fill-opacity=".2"/>
+    <rect x="108" y="140" width="238" height="180" rx="34" fill="none" stroke="#ffffff" stroke-opacity=".42" stroke-width="2"/>
+    <rect x="166" y="192" width="240" height="186" rx="36" fill="#fbfbff"/>
+    <circle cx="200" cy="226" r="7.5" fill="#ff5f57"/>
+    <circle cx="223" cy="226" r="7.5" fill="#febc2e"/>
+    <circle cx="246" cy="226" r="7.5" fill="#28c840"/>
+    <rect x="194" y="258" width="88" height="86" rx="22" fill="url(#tileA)"/>
+    <rect x="290" y="258" width="88" height="86" rx="22" fill="url(#tileB)"/>
+    <path d="M238 282l6.2 12.8 12.8 6.2-12.8 6.2-6.2 12.8-6.2-12.8-12.8-6.2 12.8-6.2z" fill="#ffffff" fill-opacity=".95"/>
+    <rect x="311" y="286" width="46" height="7" rx="3.5" fill="#ffffff" fill-opacity=".92"/>
+    <rect x="311" y="301" width="32" height="7" rx="3.5" fill="#ffffff" fill-opacity=".68"/>
+    <rect x="311" y="316" width="40" height="7" rx="3.5" fill="#ffffff" fill-opacity=".5"/>
+  </g>
+  <g filter="url(#orbShadow)">
+    <circle cx="408" cy="158" r="29" fill="url(#orb)"/>
+    <path d="M396 158h24M408 146v24" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+  </g>
+</svg>

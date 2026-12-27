@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Papelera">
+  <defs>
+    <linearGradient id="metal" x1="120" y1="100" x2="390" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f8fafc"/>
+      <stop offset=".35" stop-color="#d7dde8"/>
+      <stop offset=".7" stop-color="#a8b3c5"/>
+      <stop offset="1" stop-color="#7c879b"/>
+    </linearGradient>
+    <linearGradient id="metalDark" x1="180" y1="120" x2="360" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c3ccda"/>
+      <stop offset=".5" stop-color="#8e9bb0"/>
+      <stop offset="1" stop-color="#5f6b80"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="100" y1="140" x2="400" y2="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".5" stop-color="#dfe5ee"/>
+      <stop offset="1" stop-color="#98a4b8"/>
+    </linearGradient>
+    <linearGradient id="highlight" x1="200" y1="170" x2="200" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".65"/>
+      <stop offset=".6" stop-color="#ffffff" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="drop" x="60" y="40" width="392" height="440" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="16" stdDeviation="14" flood-color="#0f172a" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <g filter="url(#drop)">
+    <path d="M135 164h242l-22 258c-2 24-22 42-46 42h-106c-24 0-44-18-46-42l-22-258Z" fill="url(#metal)"/>
+    <path d="M246 164h131l-22 258c-2 24-22 42-46 42H246V164Z" fill="url(#metalDark)" opacity=".55"/>
+    <path d="M154 176h204l-20 242c-1 16-15 28-31 28H205c-16 0-30-12-31-28l-20-242Z" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="3"/>
+    <g stroke="#5f6b80" stroke-opacity=".38" stroke-width="9" stroke-linecap="round">
+      <path d="M204 214v178"/>
+      <path d="M235 214v182"/>
+      <path d="M277 214v182"/>
+      <path d="M308 214v178"/>
+    </g>
+    <g stroke="#ffffff" stroke-opacity=".34" stroke-width="4" stroke-linecap="round">
+      <path d="M196 216v174"/>
+      <path d="M227 216v178"/>
+      <path d="M269 216v178"/>
+      <path d="M300 216v174"/>
+    </g>
+    <path d="M160 186h190l-2 28H162l-2-28Z" fill="url(#highlight)"/>
+    <rect x="112" y="126" width="288" height="54" rx="24" fill="url(#rim)"/>
+    <rect x="112" y="126" width="288" height="54" rx="24" fill="none" stroke="#ffffff" stroke-opacity=".6" stroke-width="2"/>
+    <rect x="198" y="92" width="116" height="42" rx="21" fill="url(#rim)"/>
+    <rect x="198" y="92" width="116" height="42" rx="21" fill="none" stroke="#ffffff" stroke-opacity=".6" stroke-width="2"/>
+    <rect x="132" y="140" width="248" height="12" rx="6" fill="#ffffff" fill-opacity=".45"/>
+  </g>
+</svg>

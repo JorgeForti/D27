@@ -1,0 +1,1382 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Dinamic OS · shell.css
+   Escritorio, barra de menús, menús, Centro de control, Dock y Launchpad.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.desktop {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: #0a0d17;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.desktop-wallpaper {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  transform: scale(1.002);
+}
+
+.wallpaper--front {
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 0.75s ease;
+  will-change: opacity;
+}
+
+.wallpaper--front.is-front {
+  opacity: 1;
+}
+
+.wallpaper--front.no-transition {
+  transition: none !important;
+}
+
+.desktop-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 42%, transparent 52%, rgba(4, 8, 20, 0.3) 100%);
+}
+
+#overlay-root {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+}
+
+#overlay-root > * {
+  pointer-events: auto;
+}
+
+body.launchpad-open .window {
+  /* Las ventanas quedan detrás del Launchpad; sin cambios adicionales. */
+}
+
+/* ───────────────────────────── Barra de menús ───────────────────────────── */
+
+.menubar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 8px 0 8px;
+  padding-top: env(safe-area-inset-top, 0px);
+  border-bottom: 1px solid var(--chrome-border);
+  background: var(--chrome-bg);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.menubar-left,
+.menubar-right {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 34px;
+}
+
+.menubar-left {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.menubar-right {
+  flex: none;
+}
+
+.menubar-item {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 25px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: default;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.menubar-item:hover {
+  background: var(--hover);
+}
+
+.menubar-item.is-open,
+.menubar-item[aria-expanded='true'] {
+  background: var(--active);
+}
+
+.menubar-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.menubar-brand {
+  gap: 6px;
+  padding: 0 9px 0 7px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+
+.menubar-logo {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  box-shadow: 0 2px 5px -1px rgba(0, 0, 0, 0.35);
+}
+
+.menubar-brand-text {
+  line-height: 1;
+}
+
+.menubar-app {
+  font-weight: 700;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menubar-app.is-desktop {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.menubar-db,
+.menubar-control {
+  padding: 0 8px;
+  cursor: pointer;
+}
+
+.menubar-db-icon {
+  display: inline-flex;
+  color: var(--success);
+  transition: color 0.2s ease;
+}
+
+.menubar-db-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.menubar-db {
+  color: var(--text);
+}
+
+.menubar-db .menubar-db-dot {
+  color: var(--success);
+  background: var(--success);
+}
+
+.menubar-db.is-offline .menubar-db-icon,
+.menubar-db.is-offline .menubar-db-dot {
+  color: var(--warning);
+  background: var(--warning);
+}
+
+.menubar-db.is-offline .menubar-db-icon {
+  background: transparent;
+}
+
+.menubar-control {
+  color: var(--text);
+}
+
+.menubar-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 25px;
+  padding: 0 9px 0 8px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.clock-date {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+/* ───────────────────────────── Menús desplegables ───────────────────────────── */
+
+.menu-dropdown {
+  position: fixed;
+  z-index: 4;
+  min-width: 224px;
+  padding: 6px;
+  border-radius: 13px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-strong-bg);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
+  transform-origin: top left;
+  animation: menu-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 5px 10px 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: 13.5px;
+  font-weight: 450;
+  text-align: left;
+  cursor: default;
+  outline: none;
+}
+
+.menu-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.menu-label {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.menu-shortcut {
+  flex: none;
+  margin-left: 22px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+
+.menu-item:hover:not(:disabled),
+.menu-item:focus-visible {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.menu-item:hover:not(:disabled) .menu-icon,
+.menu-item:focus-visible .menu-icon,
+.menu-item:hover:not(:disabled) .menu-shortcut,
+.menu-item:focus-visible .menu-shortcut {
+  color: var(--accent-contrast);
+  opacity: 0.92;
+}
+
+.menu-item:disabled {
+  opacity: 0.42;
+}
+
+.menu-separator {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--border);
+}
+
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ───────────────────────────── Centro de control ───────────────────────────── */
+
+.control-center {
+  position: fixed;
+  z-index: 6;
+  width: 332px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 52px);
+  max-height: calc(100dvh - 52px);
+  overflow-y: auto;
+  padding: 14px;
+  border-radius: 20px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-strong-bg);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
+  opacity: 0;
+  transform: translateY(-8px) scale(0.97);
+  transform-origin: top right;
+  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.control-center.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.cc-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 2px 12px;
+}
+
+.cc-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 52%, #141a2e));
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 14px -6px var(--accent);
+}
+
+.cc-profile-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cc-eyebrow {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.cc-user {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--field-bg);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.cc-block {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.cc-block-title {
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.cc-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--field-bg);
+}
+
+.cc-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.cc-seg-btn:hover {
+  color: var(--text);
+}
+
+.cc-seg-btn.is-active {
+  background: var(--seg-active-bg);
+  color: var(--text);
+  box-shadow: var(--seg-shadow);
+}
+
+.cc-seg-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cc-block--toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 12px;
+  padding: 12px 0 4px;
+}
+
+.cc-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 6px 6px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.cc-toggle-row:hover {
+  background: var(--hover);
+}
+
+.cc-toggle-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cc-toggle-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--field-bg);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.cc-toggle-row.is-on .cc-toggle-icon {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-contrast);
+}
+
+.cc-toggle-label {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.cc-toggle-row .switch {
+  transition: background 0.18s ease;
+}
+
+.cc-toggle-row[aria-checked='true'] .switch {
+  background: var(--accent);
+}
+
+.cc-toggle-row[aria-checked='true'] .switch::after {
+  transform: translateX(14px);
+}
+
+.cc-wallpaper-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--field-bg);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.cc-wallpaper-btn:hover {
+  background: var(--hover-strong);
+}
+
+.cc-wallpaper-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cc-wallpaper-thumb {
+  flex: none;
+  width: 46px;
+  height: 32px;
+  border-radius: 7px;
+  background-size: cover;
+  background-position: center;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 4px 10px -4px rgba(0, 0, 0, 0.4);
+}
+
+.cc-wallpaper-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cc-wallpaper-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cc-wallpaper-next {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text-3);
+}
+
+.cc-settings-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.cc-settings-btn:hover {
+  background: var(--hover);
+}
+
+.cc-settings-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cc-settings-btn > svg:first-child {
+  color: var(--accent-ink);
+}
+
+.cc-settings-btn > svg:last-child {
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+@media (max-width: 480px) {
+  .control-center {
+    width: calc(100vw - 16px);
+  }
+}
+
+/* ───────────────────────────── Dock ───────────────────────────── */
+
+body {
+  --dock-icon: 54px;
+  --dock-gap: 5px;
+  --dock-pad: 10px;
+}
+
+body[data-dock-size='small'] {
+  --dock-icon: 42px;
+  --dock-gap: 4px;
+  --dock-pad: 8px;
+}
+
+body[data-dock-size='large'] {
+  --dock-icon: 66px;
+  --dock-gap: 6px;
+  --dock-pad: 11px;
+}
+
+.dock {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s ease;
+}
+
+body[data-dock-position='bottom'] .dock {
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+body[data-dock-position='left'] .dock {
+  top: 50%;
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  transform: translateY(-50%);
+}
+
+body[data-dock-position='right'] .dock {
+  top: 50%;
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  transform: translateY(-50%);
+}
+
+.dock-inner {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--dock-gap);
+  max-width: calc(100vw - 16px);
+  padding: 7px var(--dock-pad);
+  border-radius: 22px;
+  border: 1px solid var(--dock-border);
+  background: var(--dock-bg);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  box-shadow: var(--dock-shadow);
+}
+
+body[data-dock-position='left'] .dock-inner,
+body[data-dock-position='right'] .dock-inner {
+  flex-direction: column;
+  align-items: center;
+  max-width: none;
+  max-height: calc(100vh - 80px);
+  padding: var(--dock-pad) 7px;
+}
+
+.dock-item {
+  --mag-x: 0px;
+  --mag-y: -8px;
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--dock-icon);
+  height: var(--dock-icon);
+  padding: 0;
+  border: 0;
+  border-radius: 24%;
+  background: transparent;
+  cursor: pointer;
+  transform-origin: bottom center;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.16s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body[data-dock-position='left'] .dock-item {
+  --mag-x: 6px;
+  --mag-y: 0px;
+  transform-origin: center left;
+}
+
+body[data-dock-position='right'] .dock-item {
+  --mag-x: -6px;
+  --mag-y: 0px;
+  transform-origin: center right;
+}
+
+.dock-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.dock-item-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 24%;
+  object-fit: contain;
+  pointer-events: none;
+  transform-origin: inherit;
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.3));
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.2s ease;
+}
+
+.dock-item.is-bouncing .dock-item-art {
+  animation: dock-bounce 1.25s cubic-bezier(0.28, 0.84, 0.42, 1);
+}
+
+.dock-running-dot {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--dock-dot);
+  opacity: 0;
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition: opacity 0.18s ease, background 0.18s ease, width 0.18s ease, height 0.18s ease;
+}
+
+.dock-item.is-running .dock-running-dot {
+  opacity: 0.85;
+}
+
+.dock-item.is-active .dock-running-dot {
+  width: 5px;
+  height: 5px;
+  background: var(--accent);
+  opacity: 1;
+}
+
+body[data-dock-position='left'] .dock-running-dot {
+  top: 50%;
+  right: -6px;
+  bottom: auto;
+  left: auto;
+  transform: translateY(-50%);
+}
+
+body[data-dock-position='right'] .dock-running-dot {
+  top: 50%;
+  bottom: auto;
+  left: -6px;
+  transform: translateY(-50%);
+}
+
+.dock-separator {
+  flex: none;
+  align-self: stretch;
+  width: 1px;
+  margin: 7px 4px;
+  background: var(--dock-separator);
+}
+
+body[data-dock-position='left'] .dock-separator,
+body[data-dock-position='right'] .dock-separator {
+  align-self: stretch;
+  width: auto;
+  height: 1px;
+  margin: 4px 7px;
+}
+
+.dock-tooltip {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  z-index: 4;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--glass-border);
+  background: var(--tooltip-bg);
+  box-shadow: 0 8px 22px -6px rgba(0, 0, 0, 0.35);
+  color: var(--tooltip-text);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.35;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+body[data-dock-position='left'] .dock-tooltip {
+  top: 50%;
+  bottom: auto;
+  left: calc(100% + 12px);
+  transform: translateY(-50%) translateX(-4px);
+}
+
+body[data-dock-position='right'] .dock-tooltip {
+  top: 50%;
+  right: calc(100% + 12px);
+  bottom: auto;
+  left: auto;
+  transform: translateY(-50%) translateX(4px);
+}
+
+.dock-item:focus-visible .dock-tooltip {
+  opacity: 1;
+}
+
+body[data-dock-position='bottom'] .dock-item:focus-visible .dock-tooltip {
+  transform: translateX(-50%) translateY(0);
+}
+
+body[data-dock-position='left'] .dock-item:focus-visible .dock-tooltip,
+body[data-dock-position='right'] .dock-item:focus-visible .dock-tooltip {
+  transform: translateY(-50%) translateX(0);
+}
+
+.dock-reveal {
+  display: none;
+}
+
+@keyframes dock-bounce {
+  0%, 100% { transform: translateY(0); }
+  22% { transform: translateY(-16px); }
+  44% { transform: translateY(0); }
+  62% { transform: translateY(-8px); }
+  80% { transform: translateY(0); }
+}
+
+/* Magnificación y tooltips: solo con cursor real (ratón/trackpad). */
+@media (hover: hover) and (pointer: fine) {
+  .dock-item:hover .dock-tooltip {
+    opacity: 1;
+  }
+
+  body[data-dock-position='bottom'] .dock-item:hover .dock-tooltip {
+    transform: translateX(-50%) translateY(0);
+  }
+
+  body[data-dock-position='left'] .dock-item:hover .dock-tooltip,
+  body[data-dock-position='right'] .dock-item:hover .dock-tooltip {
+    transform: translateY(-50%) translateX(0);
+  }
+
+  body[data-dock-magnify='on'] .dock-item:hover {
+    z-index: 3;
+  }
+
+  /* Se amplía solo la imagen: el tooltip y el punto de ejecución no se deforman. */
+  body[data-dock-magnify='on'] .dock-item:hover .dock-item-art {
+    transform: translate(var(--mag-x), var(--mag-y)) scale(1.42);
+    filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.36));
+  }
+
+  body[data-dock-magnify='on'] .dock-item:hover + .dock-item .dock-item-art,
+  body[data-dock-magnify='on'] .dock-item:has(+ .dock-item:hover) .dock-item-art {
+    transform: translate(calc(var(--mag-x) * 0.4), calc(var(--mag-y) * 0.4)) scale(1.22);
+  }
+
+  body[data-dock-magnify='on'] .dock-item:hover + .dock-item + .dock-item .dock-item-art,
+  body[data-dock-magnify='on'] .dock-item:has(+ .dock-item + .dock-item:hover) .dock-item-art {
+    transform: translate(calc(var(--mag-x) * 0.15), calc(var(--mag-y) * 0.15)) scale(1.08);
+  }
+
+  /* El tooltip se separa lo suficiente para no tapar el icono ampliado. */
+  body[data-dock-magnify='on'][data-dock-position='bottom'] .dock-item:hover .dock-tooltip {
+    bottom: calc(100% + 40px);
+  }
+
+  body[data-dock-magnify='on'][data-dock-position='left'] .dock-item:hover .dock-tooltip {
+    left: calc(100% + 38px);
+  }
+
+  body[data-dock-magnify='on'][data-dock-position='right'] .dock-item:hover .dock-tooltip {
+    right: calc(100% + 38px);
+  }
+}
+
+/* Ocultar el Dock automáticamente (solo en dispositivos con cursor). */
+@media (hover: hover) and (pointer: fine) {
+  body[data-dock-autohide='on'] .dock-reveal {
+    position: fixed;
+    z-index: 49;
+    display: block;
+  }
+
+  body[data-dock-autohide='on'][data-dock-position='bottom'] .dock-reveal {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 12px;
+  }
+
+  body[data-dock-autohide='on'][data-dock-position='left'] .dock-reveal {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 12px;
+  }
+
+  body[data-dock-autohide='on'][data-dock-position='right'] .dock-reveal {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 12px;
+  }
+
+  body[data-dock-autohide='on'] .dock {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  body[data-dock-autohide='on'][data-dock-position='bottom'] .dock {
+    transform: translate(-50%, calc(100% + 44px));
+  }
+
+  body[data-dock-autohide='on'][data-dock-position='left'] .dock {
+    transform: translate(calc(-100% - 44px), -50%);
+  }
+
+  body[data-dock-autohide='on'][data-dock-position='right'] .dock {
+    transform: translate(calc(100% + 44px), -50%);
+  }
+
+  body[data-dock-autohide='on'] .dock.is-peeking {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  body[data-dock-autohide='on'][data-dock-position='bottom'] .dock.is-peeking {
+    transform: translate(-50%, 0);
+  }
+
+  body[data-dock-autohide='on'][data-dock-position='left'] .dock.is-peeking {
+    transform: translate(0, -50%);
+  }
+
+  body[data-dock-autohide='on'][data-dock-position='right'] .dock.is-peeking {
+    transform: translate(0, -50%);
+  }
+}
+
+/* ───────────────────────────── Launchpad (Aplicaciones) ───────────────────────────── */
+
+.launchpad {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.launchpad-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--launchpad-bg);
+  -webkit-backdrop-filter: blur(38px) saturate(160%);
+  backdrop-filter: blur(38px) saturate(160%);
+  opacity: 0;
+  transition: opacity 0.26s ease;
+}
+
+.launchpad.is-visible .launchpad-backdrop {
+  opacity: 1;
+}
+
+body.reduce-transparency .launchpad-backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.launchpad-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(1080px, 100%);
+  height: min(740px, 100%);
+  padding: 18px 24px 12px;
+  color: var(--text);
+  opacity: 0;
+  transform: scale(0.965) translateY(12px);
+  transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.launchpad.is-visible .launchpad-panel {
+  opacity: 1;
+  transform: none;
+}
+
+.launchpad-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 6px;
+}
+
+.launchpad-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.launchpad-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.launchpad-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.launchpad-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  background: var(--field-bg);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.14s ease;
+}
+
+.launchpad-close:hover {
+  background: var(--hover-strong);
+  color: var(--text);
+}
+
+.launchpad-close:active {
+  transform: scale(0.94);
+}
+
+.launchpad-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.launchpad-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(440px, 100%);
+  height: 42px;
+  margin: 18px auto 18px;
+  padding: 0 8px 0 13px;
+  border: 1px solid var(--glass-border);
+  border-radius: 13px;
+  background: var(--field-bg);
+  -webkit-backdrop-filter: var(--blur-sm);
+  backdrop-filter: var(--blur-sm);
+  color: var(--text-3);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.launchpad-search:focus-within {
+  border-color: var(--accent);
+  background: var(--field-bg);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  color: var(--text-2);
+}
+
+.launchpad-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  outline: none;
+}
+
+.launchpad-input::placeholder {
+  color: var(--text-3);
+}
+
+.launchpad-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.launchpad-clear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--hover-strong);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.launchpad-clear:hover {
+  color: var(--text);
+}
+
+.launchpad-grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  grid-auto-rows: max-content;
+  gap: 10px 8px;
+  align-content: start;
+  overflow-y: auto;
+  padding: 4px 6px 14px;
+  min-height: 0;
+}
+
+.lp-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 8px 12px;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+.lp-app:hover {
+  background: var(--hover);
+}
+
+.lp-app:active {
+  transform: scale(0.97);
+}
+
+.lp-app:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--hover);
+}
+
+.lp-app-icon-wrap {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  margin-bottom: 5px;
+}
+
+.lp-app-icon {
+  width: 100%;
+  height: 100%;
+  border-radius: 23%;
+  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.32));
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.lp-app:hover .lp-app-icon {
+  transform: scale(1.045);
+}
+
+.lp-app-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-app-desc {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.launchpad-empty {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 56px 20px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.launchpad-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 4px;
+  border-radius: 16px;
+  background: var(--field-bg);
+  border: 1px solid var(--border);
+  color: var(--text-3);
+}
+
+.launchpad-empty strong {
+  font-size: 15px;
+  color: var(--text);
+}
+
+.launchpad-empty span:last-child {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.launchpad-hint {
+  margin: 0;
+  padding-top: 4px;
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.launchpad-hint kbd {
+  margin: 0 2px;
+  vertical-align: 1px;
+}
+
+/* ───────────────────────────── Barra de menús y Launchpad · adaptativo ───────────────────────────── */
+
+@media (max-width: 860px) {
+  .menubar-extra {
+    display: none;
+  }
+
+  .clock-date {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .menubar {
+    gap: 4px;
+    padding-right: 6px;
+    padding-left: 6px;
+    font-size: 13px;
+  }
+
+  .menubar-brand {
+    padding: 0 6px;
+  }
+
+  .menubar-brand-text {
+    display: none;
+  }
+
+  .menubar-app {
+    max-width: 132px;
+  }
+
+  .menubar-db,
+  .menubar-control {
+    padding: 0 6px;
+  }
+
+  .menubar-clock {
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .launchpad {
+    padding: 6px;
+  }
+
+  .launchpad-panel {
+    padding: 14px 8px 8px;
+  }
+
+  .launchpad-title {
+    font-size: 24px;
+  }
+
+  .launchpad-search {
+    margin: 12px auto 12px;
+  }
+
+  .launchpad-grid {
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: 6px;
+  }
+
+  .lp-app {
+    padding: 10px 4px 9px;
+  }
+
+  .lp-app-icon-wrap {
+    width: 68px;
+    height: 68px;
+  }
+
+  .lp-app-desc {
+    display: none;
+  }
+
+  body {
+    --dock-icon: 46px;
+    --dock-gap: 4px;
+    --dock-pad: 8px;
+  }
+
+  body[data-dock-size='small'] {
+    --dock-icon: 38px;
+    --dock-pad: 7px;
+  }
+
+  body[data-dock-size='large'] {
+    --dock-icon: 52px;
+    --dock-pad: 8px;
+  }
+
+  .dock-tooltip {
+    display: none;
+  }
+}

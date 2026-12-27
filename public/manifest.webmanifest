@@ -1,0 +1,70 @@
+{
+  "id": "/",
+  "name": "Dinamic OS",
+  "short_name": "Dinamic OS",
+  "description": "Un escritorio multi-aplicaciones instalable, con ventanas, Dock, aplicaciones y configuración guardada en SQL Server.",
+  "lang": "es",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0a0c18",
+  "theme_color": "#0a0c18",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Sistema · Apariencia",
+      "short_name": "Apariencia",
+      "description": "Abre los ajustes de apariencia de Dinamic OS",
+      "url": "/?app=sistema&section=apariencia",
+      "icons": [
+        {
+          "src": "/assets/icons/app-sistema.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Sistema · Aplicaciones",
+      "short_name": "Aplicaciones",
+      "description": "Configura el comportamiento de las aplicaciones",
+      "url": "/?app=sistema&section=aplicaciones",
+      "icons": [
+        {
+          "src": "/assets/icons/app-sistema.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    }
+  ]
+}
