@@ -36,11 +36,22 @@ let lastPointerTriggerClientX = null;
 /* ───────────────────────────── Utilidades de menús ───────────────────────────── */
 
 function openSettings(section = null) {
+  if (!store.canAccessApp('sistema')) {
+    showToast('Tu cuenta no tiene acceso a Sistema. Pide acceso a una persona administradora.', {
+      title: 'Acceso restringido',
+      kind: 'warning',
+    });
+    return null;
+  }
   return wm.openApp('sistema', section ? { section } : undefined);
 }
 
 function requestRestart() {
   emit('desktop:restart-request');
+}
+
+function requestLogout() {
+  emit('auth:logout-request');
 }
 
 async function handleInstallAction() {
@@ -74,25 +85,39 @@ function buildMenuItems(menuId) {
   const activeApp = activeWindow ? store.getApp(activeWindow.appId) : null;
 
   if (menuId === 'brand') {
-    return [
-      { label: 'Acerca de Dinamic OS', icon: 'sparkles', action: () => openSettings('acerca') },
-      { separator: true },
-      { label: 'Ajustes del Sistema…', shortcut: altShortcut(','), action: () => openSettings() },
+    const canSettings = store.canAccessApp('sistema');
+    const items = [];
+    if (canSettings) {
+      items.push(
+        { label: 'Acerca de Dinamic OS', icon: 'sparkles', action: () => openSettings('acerca') },
+        { separator: true },
+        { label: 'Ajustes del Sistema…', shortcut: altShortcut(','), action: () => openSettings() },
+      );
+    }
+    items.push(
       { label: 'Abrir Aplicaciones', shortcut: altShortcut('L'), action: () => launchpad.open() },
       installMenuItem(),
       { separator: true },
       { label: 'Reiniciar escritorio…', icon: 'rotateCcw', action: requestRestart },
-    ];
+      { separator: true },
+      { label: 'Cerrar sesión…', icon: 'power', action: requestLogout },
+    );
+    return items;
   }
 
   if (menuId === 'app') {
     if (!activeApp) {
-      return [
-        { label: 'Abrir Sistema', shortcut: altShortcut(','), icon: 'sliders', action: () => openSettings() },
+      const canSettings = store.canAccessApp('sistema');
+      const items = [];
+      if (canSettings) {
+        items.push({ label: 'Abrir Sistema', shortcut: altShortcut(','), icon: 'sliders', action: () => openSettings() });
+      }
+      items.push(
         { label: 'Abrir Aplicaciones', shortcut: altShortcut('L'), icon: 'grid', action: () => launchpad.open() },
         { separator: true },
         { label: 'Reiniciar escritorio…', icon: 'rotateCcw', action: requestRestart },
-      ];
+      );
+      return items;
     }
     return [
       { label: `Acerca de ${activeApp.name}`, icon: 'info', action: () => wm.openApp(activeApp.id, { section: 'acerca' }) },
@@ -341,11 +366,16 @@ function buildControlCenter() {
     <div class="cc-profile">
       <span class="cc-avatar" data-cc-avatar aria-hidden="true">I</span>
       <div class="cc-profile-copy">
-        <span class="cc-eyebrow">Sesión local</span>
+        <span class="cc-eyebrow" data-cc-role>Sesión local</span>
         <strong class="cc-user" data-cc-user>Invitado</strong>
       </div>
-      <span class="cc-badge">${icon('sparkles', 12)}<span>Dinamic OS</span></span>
+      <button type="button" class="cc-logout" data-cc-logout aria-label="Cerrar sesión" title="Cerrar sesión">
+        ${icon('power', 15)}<span>Cerrar sesión</span>
+      </button>
     </div>
+    <p class="cc-locked-note" data-cc-locked hidden>
+      ${icon('lock', 13)}<span>Tu cuenta no puede cambiar la apariencia del escritorio.</span>
+    </p>
     <div class="cc-block">
       <div class="cc-block-title">Apariencia</div>
       <div class="cc-segmented" role="group" aria-label="Apariencia">
@@ -377,6 +407,28 @@ function buildControlCenter() {
   `;
 
   ccEl.addEventListener('click', (event) => {
+    if (event.target.closest('[data-cc-logout]')) {
+      closeControlCenter();
+      requestLogout();
+      return;
+    }
+
+    if (event.target.closest('[data-cc-open-settings]')) {
+      closeControlCenter();
+      openSettings();
+      return;
+    }
+
+    if (!store.hasPermission('sistema.preferences')) {
+      if (event.target.closest('[data-cc-appearance], [data-cc-toggle], [data-cc-wallpaper]')) {
+        showToast('Tu cuenta no puede cambiar la apariencia del escritorio. Pide el acceso «Cambiar apariencia y escritorio».', {
+          title: 'Acceso restringido',
+          kind: 'warning',
+        });
+      }
+      return;
+    }
+
     const appearanceBtn = event.target.closest('[data-cc-appearance]');
     if (appearanceBtn) {
       const value = appearanceBtn.dataset.ccAppearance;
@@ -397,12 +449,6 @@ function buildControlCenter() {
       const currentIndex = WALLPAPERS.findIndex((item) => item.id === store.prefs.wallpaper);
       const next = WALLPAPERS[(currentIndex + 1) % WALLPAPERS.length];
       store.updatePreferences({ wallpaper: next.id }).catch(() => {});
-      return;
-    }
-
-    if (event.target.closest('[data-cc-open-settings]')) {
-      closeControlCenter();
-      openSettings();
     }
   });
 
@@ -412,22 +458,45 @@ function buildControlCenter() {
 function syncControlCenter() {
   if (!ccEl || !store.prefs) return;
   const prefs = store.prefs;
+  const user = store.user;
+  const userName = user?.displayName || prefs.userName || 'Invitado';
+  const roleText = user
+    ? `${user.isAdmin ? 'Administrador' : 'Usuario'} · @${user.username}`
+    : 'Sesión local';
 
-  const userName = prefs.userName || 'Invitado';
+  const roleEl = ccEl.querySelector('[data-cc-role]');
+  if (roleEl) roleEl.textContent = roleText;
   ccEl.querySelector('[data-cc-user]').textContent = userName;
   ccEl.querySelector('[data-cc-avatar]').textContent = userName.trim().charAt(0).toUpperCase() || 'I';
 
+  const canPrefs = store.hasPermission('sistema.preferences');
+  const canSettings = store.canAccessApp('sistema');
+  const lockedNote = ccEl.querySelector('[data-cc-locked]');
+  if (lockedNote) lockedNote.hidden = canPrefs;
+
+  ccEl.classList.toggle('is-readonly', !canPrefs);
   ccEl.querySelectorAll('[data-cc-appearance]').forEach((button) => {
     const active = button.dataset.ccAppearance === prefs.appearance;
+    button.disabled = !canPrefs;
     button.classList.toggle('is-active', active);
     button.setAttribute('aria-pressed', String(active));
   });
 
   ccEl.querySelectorAll('[data-cc-toggle]').forEach((button) => {
     const on = Boolean(prefs[button.dataset.ccToggle]);
+    button.disabled = !canPrefs;
     button.setAttribute('aria-checked', String(on));
     button.classList.toggle('is-on', on);
   });
+
+  const wallpaperBtn = ccEl.querySelector('[data-cc-wallpaper]');
+  if (wallpaperBtn) wallpaperBtn.disabled = !canPrefs;
+
+  const settingsBtn = ccEl.querySelector('[data-cc-open-settings]');
+  if (settingsBtn) {
+    settingsBtn.disabled = !canSettings;
+    settingsBtn.hidden = !canSettings;
+  }
 
   const wallpaper = WALLPAPERS.find((item) => item.id === prefs.wallpaper) || WALLPAPERS[0];
   const thumb = ccEl.querySelector('[data-cc-wallpaper-thumb]');
@@ -663,6 +732,11 @@ export function initMenubar() {
   on('prefs:changed', () => {
     updateClock();
     syncControlCenter();
+  });
+
+  on('auth:changed', () => {
+    syncControlCenter();
+    if (openMenuId === 'brand' || openMenuId === 'app') openMenu(openMenuId, { focusFirst: false });
   });
 
   on('system:changed', () => syncDbStatus());

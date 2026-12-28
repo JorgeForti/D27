@@ -115,11 +115,11 @@ describe('HTTPS local del backend', () => {
     assert.equal(notFound.body.error.code, 'NOT_FOUND');
   });
 
-  it('formatea la versión como «Alpha YY.DDMM.HHMM»', () => {
-    const version = formatVersion(new Date(2026, 11, 27, 9, 5));
-    assert.equal(version, 'Alpha 26.2712.0905');
+  it('formatea la versión como «Alpha YY.MMDD.HHSS»', () => {
+    const version = formatVersion(new Date(2026, 11, 27, 9, 5, 42));
+    assert.equal(version, 'Alpha 26.1227.0942');
     assert.match(version, VERSION_PATTERN);
-    // DDMM: el día va antes que el mes (27 de diciembre → 2712).
-    assert.equal(formatVersion(new Date(2027, 0, 3, 23, 59)), 'Alpha 27.0301.2359');
+    // MMDD: el mes va antes que el día (3 de enero → 0103) y HHSS usa hora y segundos.
+    assert.equal(formatVersion(new Date(2027, 0, 3, 23, 59, 7)), 'Alpha 27.0103.2307');
   });
 });

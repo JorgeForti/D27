@@ -1,6 +1,6 @@
 {
   "name": "@dinamic-os/frontend",
-  "version": "Alpha 26.1227.1135",
+  "version": "Alpha 26.1228.0858",
   "private": true,
   "description": "Dinamic OS · Frontend: escritorio web (HTML, CSS y JS vanilla + PWA) y su servidor estático HTTP/HTTPS.",
   "type": "module",

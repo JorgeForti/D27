@@ -1,29 +1,30 @@
 # Dinamic OS
 
-> **Versión del prototipo:** `Alpha 26.2712.1043` · Primera aplicación incluida: **SISTEMA**.
+> **Versión del prototipo:** `Alpha 26.1228.0858` · Primera aplicación incluida: **SISTEMA**.
 >
-> Escritorio multi-aplicaciones tipo macOS, instalable como PWA, con backend y frontend separados en dos módulos independientes, persistencia real en SQL Server y soporte de HTTP/HTTPS en local.
+> Escritorio multi-aplicaciones tipo macOS, instalable como PWA, con backend y frontend separados en dos módulos independientes, persistencia real en SQL Server, **plataforma multiempresa con acceso autenticado**, usuarios y accesos guardados en base de datos, y soporte de HTTP/HTTPS en local.
 
 Dinamic OS es un prototipo funcional de plataforma de escritorio:
 
 - **Backend** (`backend/`): API REST con Express 5 y SQL Server (`mssql`). Escucha por defecto en el **puerto 3000**.
 - **Frontend** (`frontend/`): escritorio en HTML, CSS y JavaScript vanilla (sin bundler ni framework), PWA instalable y su propio servidor estático. Escucha por defecto en el **puerto 8080**.
 - Los dos módulos se comunican por HTTP/HTTPS mediante CORS. El frontend descubre la URL de la API en `/config.js`, que genera su servidor en cada petición.
+- **Multiempresa**: cada empresa registrada tiene sus propios usuarios y datos aislados. Al registrar una empresa se crea automáticamente su cuenta administradora con todos los accesos permitidos.
 
 ## Esquema de versión
 
-Las versiones siguen el formato **`Alpha YY.DDMM.HHMM`**:
+Las versiones siguen el formato **`Alpha YY.MMDD.HHSS`**:
 
-| Parte | Significado | Ejemplo (`Alpha 26.2712.1043`) |
+| Parte | Significado | Ejemplo (`Alpha 26.1228.0858`) |
 | --- | --- | --- |
 | `YY` | Año con dos dígitos | `26` → 2026 |
-| `DDMM` | Día y mes con dos dígitos cada uno | `2712` → 27 de diciembre |
-| `HHMM` | Hora y minuto en formato de 24 h | `1043` → 10:43 |
+| `MMDD` | Mes y día con dos dígitos cada uno | `1228` → 28 de diciembre |
+| `HHSS` | Hora (formato 24 h) y segundos | `0858` → 08 h y 58 s |
 
 - La fuente de verdad es el archivo `VERSION` en la raíz del repositorio. El backend y el frontend lo leen al arrancar (`backend/src/version.js`, `frontend/server/version.js`).
 - `npm run version` genera una versión nueva con la fecha y hora local actuales y la sincroniza en `VERSION`, los tres `package.json`, `package-lock.json` y el nombre de la caché del service worker (`frontend/public/sw.js`).
 - Los `package.json` son privados y usan la misma cadena de versión; npm acepta este valor en proyectos privados.
-- La versión se muestra en la pantalla de arranque de logs, en `GET /`, en `/api/health`, en `/api/bootstrap` (`system.version`), en `/config.js` y en **SISTEMA › Acerca de**.
+- La versión se muestra en la pantalla de acceso, en `GET /`, en `/api/health`, en `/api/bootstrap` (`system.version`), en `/config.js` y en **SISTEMA › Acerca de**.
 
 ## Requisitos
 
@@ -42,13 +43,17 @@ D27/
 │  │  ├─ app.js                    createApp() + startServer() (Express, CORS, rutas, errores)
 │  │  ├─ config.js                 Configuración y lectura de backend/.env
 │  │  ├─ db.js                     Pool de SQL Server, bootstrap del esquema y reconexión
-│  │  ├─ defaults.js               Contrato de preferencias y ajustes de apps
-│  │  ├─ validation.js             Validación de PATCH (422 VALIDATION_ERROR)
-│  │  ├─ repository.js             Consultas y escrituras en SQL Server
+│  │  ├─ defaults.js               Contrato de preferencias, ajustes de apps y catálogo inicial de accesos
+│  │  ├─ validation.js             Validación de preferencias, apps, usuarios, empresas y claves (422)
+│  │  ├─ repository.js             Consultas y escrituras de preferencias y apps en SQL Server
+│  │  ├─ users.js                  Repositorio de usuarios, accesos y sesiones (scrypt + tokens opacos)
+│  │  ├─ companies.js              Repositorio de empresas y alta transaccional con su administrador
+│  │  ├─ permissions.js            Catálogo de accesos persistido en dbo.permissions
+│  │  ├─ security.js               Hash scrypt de claves y tokens de sesión
 │  │  ├─ errors.js                 HttpError
 │  │  ├─ tls.js                    CA local + certificado de servidor firmado (HTTPS)
 │  │  ├─ certs.js                  Script `npm run certs`
-│  │  └─ version.js                Lectura de VERSION y formato Alpha YY.DDMM.HHMM
+│  │  └─ version.js                Lectura de VERSION y formato Alpha YY.MMDD.HHSS
 │  ├─ sql/schema.sql               Esquema idempotente (bloques separados por GO)
 │  ├─ tests/
 │  │  ├─ api.test.js               Pruebas de integración de la API contra SQL Server
@@ -67,7 +72,8 @@ D27/
 │  │  │  ├─ main.js                Arranque, salud, reinicio y atajos globales
 │  │  │  ├─ apps/index.js          Registro de aplicaciones
 │  │  │  ├─ apps/system/index.js   Aplicación SISTEMA
-│  │  │  └─ core/                  api, store, preferences, windowManager, dock,
+│  │  │  ├─ apps/system/admin.js   Vistas y diálogos de Empresas, Usuarios y accesos, y clave
+│  │  │  └─ core/                  api, store, login, preferences, windowManager, dock,
 │  │  │                            launchpad, menubar, dialogs, pwa, toast, icons, events, utils, constants
 │  │  └─ assets/                   Iconos y fondos generados localmente
 │  ├─ server/
@@ -83,7 +89,7 @@ D27/
 ├─ certs/                          CA local compartida por ambos módulos (ignorada por git)
 ├─ scripts/
 │  ├─ start-all.mjs                Lanzador raíz: backend + frontend a la vez
-│  ├─ version.mjs                  Genera y sincroniza la versión Alpha YY.DDMM.HHMM
+│  ├─ version.mjs                  Genera y sincroniza la versión Alpha YY.MMDD.HHSS
 │  ├─ generate-assets.mjs          Genera iconos PNG/SVG y fondos JPEG con Sharp
 │  ├─ trust-ca.mjs                 Confía en certs/ca.crt (macOS; instrucciones en otros SO)
 │  └─ assets/wallpapers/           SVG de origen de los fondos
@@ -171,6 +177,43 @@ Ningún `.env` se versiona (`.gitignore` ignora `.env`, `backend/.env` y `fronte
 
 Ejemplo para acceder desde otro dispositivo de la red local (con `HOST=0.0.0.0` en ambos módulos): añade el origen a `CORS_ORIGINS`, por ejemplo `http://192.168.1.20:8080`, y pon `BACKEND_PORT=3000` en `frontend/.env`. La PWA y el service worker requieren HTTPS (o `localhost`) en ese caso.
 
+## Acceso, empresas y usuarios
+
+La plataforma es **multiempresa** y toda la API (salvo salud y autenticación) exige una sesión iniciada. La gestión de empresas, usuarios y accesos vive en la aplicación **SISTEMA**.
+
+### Cuenta administradora de plataforma
+
+- En una base de datos sin usuarios, el backend crea automáticamente la cuenta administradora de plataforma: usuario **`admin`**, clave **`DinamicOS!2025`** (constante `DEFAULT_ADMIN` en `backend/src/defaults.js`).
+- Es la única cuenta con `companyId = null` y `isPlatformAdmin = true`. Puede registrar empresas, gestionar cualquier usuario y ver todas las empresas.
+- **Cambia la clave inicial** en cuanto empieces a usar la plataforma: entra en SISTEMA › General › **Cambiar clave…**.
+- Si la cuenta se desactiva, se le retira el rol de administrador o se elimina, la API impide dejar la plataforma o una empresa sin ninguna persona administradora activa.
+
+### Registro de empresas
+
+Disponible en **SISTEMA › Empresas** solo para la administración de plataforma. El formulario captura:
+
+| Dato | Obligatorio | Notas |
+| --- | --- | --- |
+| Nombre | Sí | Hasta 160 caracteres. |
+| Referencia | Sí | Única; 2–40 caracteres (`A-Z`, `0-9`, `.`, `_`, `-`); se guarda en mayúsculas. |
+| Identificación fiscal | Sí | Única; hasta 40 caracteres; se guarda en mayúsculas (NIF, CIF, VAT o equivalente). |
+| Dirección, país, región (estado), poblado (ciudad) | No | Datos de ubicación; región y poblado se añadieron al esquema con migración idempotente. |
+| Dirección web | No | Se valida como URL `http`/`https` y se normaliza con `https://` si no se indica esquema. |
+| Teléfono, correo electrónico | No | Datos de comunicación; se validan formato y normalizan. |
+| Información general | No | Hasta 1000 caracteres. |
+
+Al guardar la empresa se crea **en la misma transacción** su cuenta administradora inicial (`is_admin = 1`, `active = 1`, perteneciente a la empresa) con **todos los accesos activos del catálogo**. El formulario pide usuario, nombre visible, clave del administrador y su repetición (deben coincidir); todos los campos de clave incorporan un botón de ojo para mostrar u ocultar el valor. Si la creación del administrador falla (por ejemplo, usuario duplicado), la empresa no se guarda.
+
+### Usuarios y accesos
+
+- **SISTEMA › Usuarios y accesos** lista los usuarios del ámbito de la cuenta: la administración de plataforma ve todas las empresas y elige empresa al crear usuarios; un administrador de empresa solo ve y gestiona los usuarios de su propia empresa.
+- Se pueden crear, editar (usuario, nombre visible, correo electrónico, teléfono, clave opcional con repetición, rol de administrador, cuenta activa y accesos) y eliminar usuarios. Desactivar una cuenta o cambiar su clave cierra sus sesiones abiertas.
+- Los campos **correo electrónico** y **teléfono** del usuario son opcionales, se validan y normalizan (el correo en minúsculas) y se muestran en la tarjeta del usuario. Al crear o cambiar la clave hay que repetirla; los campos de clave llevan botón de ojo para mostrar u ocultar el valor.
+- **Catálogo de accesos en base de datos**: la lista asignable vive en `dbo.permissions` y se siembra desde `defaults.js` la primera vez. Las APIs leen siempre esa tabla. Accesos iniciales: `sistema.access`, `sistema.preferences`, `sistema.apps` y `sistema.users` (los permisos `sistema.*` implican `sistema.access`).
+- Los administradores tienen siempre todos los accesos activos del catálogo; al resto se les asigna uno a uno. Un gestor no administrador solo puede conceder accesos que él mismo tiene y no puede crear administradores.
+- Cada usuario pertenece a una empresa y no puede cambiarse de empresa después de crearlo. Los datos, preferencias globales y apps se comparten en la base, pero la gestión de usuarios queda aislada por empresa.
+- Rutas: `POST /api/auth/login` devuelve un token opaco (válido 12 h, guardado como hash en `dbo.user_sessions`); el cliente lo envía en `Authorization: Bearer <token>` y lo conserva en `localStorage` (`dinamic.os.session.v1`). Sin token o con sesión caducada la API responde `401` y el escritorio vuelve a la pantalla de acceso.
+
 ## HTTPS en local
 
 La plataforma admite HTTPS tanto en el backend como en el frontend, incluso en desarrollo local:
@@ -232,7 +275,7 @@ Notas:
 | `npm run certs:trust` | Confía en la CA local en macOS (en otros SO muestra instrucciones). |
 | `npm run db:up` | Levanta SQL Server con Docker Compose usando `backend/.env`. |
 | `npm run db:down` | Detiene el contenedor de Docker Compose. |
-| `npm run version` | Genera `VERSION`, `package.json`, `package-lock.json` y la caché de `sw.js` con `Alpha YY.DDMM.HHMM`. |
+| `npm run version` | Genera `VERSION`, `package.json`, `package-lock.json` y la caché de `sw.js` con `Alpha YY.MMDD.HHSS` (acepta una versión concreta: `npm run version -- "Alpha 26.1228.0858"`). |
 | `npm run assets` | Regenera iconos SVG/PNG y fondos JPEG en `frontend/public/assets/` con Sharp. |
 | `npm test` | Ejecuta las pruebas del backend y después las del frontend. |
 | `npm run desktop:install` | Instala Electron como dependencia de desarrollo (no incluido por defecto). |
@@ -246,7 +289,7 @@ Notas:
 - **Launchpad**: buscador y cuadrícula de apps activas; se abre desde el Dock o con `Alt+L` y se cierra con `Esc`.
 - **Papelera**: utilidad del shell; muestra la notificación «La Papelera está vacía».
 - **Ventanas**: arrastrar desde la barra de título, redimensionar desde 8 tiradores, minimizar, maximizar/restaurar (luz verde) y cerrar (luz roja); foco y orden Z; tamaño/posición recordados por app en `localStorage` si `rememberWindow` está activo; se maximizan automáticamente en pantallas pequeñas (< 720 × 480). Las ventanas se limitan al área de trabajo (debajo de la barra de menús y sin tapar el Dock).
-- **Centro de control**: apariencia, toggles de Dock/efectos/reloj, cambio rápido de fondo y acceso a los ajustes de SISTEMA.
+- **Centro de control**: cuenta con sesión, botón **Cerrar sesión**, apariencia, toggles de Dock/efectos/reloj, cambio rápido de fondo y acceso a los ajustes de SISTEMA (los controles de apariencia se bloquean si la cuenta no tiene `sistema.preferences`).
 - **Notificaciones** (toasts) con título, mensaje, icono, cierre y acción opcional (p. ej. «Actualizar» cuando hay una versión nueva de la PWA).
 - **Atajos** con `Alt`/`⌥` + código de tecla (independientes de la distribución del teclado):
 
@@ -261,15 +304,17 @@ Notas:
 
 ## SISTEMA
 
-Primera aplicación de la plataforma. Todos los cambios se guardan **automáticamente** en SQL Server (no hay botón «Guardar»): la interfaz se actualiza de forma optimista y, si el servidor falla, se revierte el valor y se muestra un aviso.
+Primera aplicación de la plataforma. Todos los cambios de preferencias y apps se guardan **automáticamente** en SQL Server (no hay botón «Guardar»): la interfaz se actualiza de forma optimista y, si el servidor falla, se revierte el valor y se muestra un aviso. Las secciones y acciones se muestran solo si la cuenta tiene el acceso correspondiente.
 
 Secciones:
 
-1. **General**: perfil (nombre de usuario, 1–40 caracteres), formato de reloj (24 h y segundos) y «Reiniciar escritorio» (cierra las ventanas y reabre las apps con `autoStart`).
-2. **Apariencia**: modo Automático/Claro/Oscuro, color de acento (6 opciones), fondo de pantalla (5 opciones), reducir transparencia y reducir movimiento.
-3. **Escritorio y Dock**: posición del Dock (inferior/izquierda/derecha), tamaño (pequeño/mediano/grande), ampliación al pasar el cursor, ocultar automáticamente y vista previa del reloj.
-4. **Aplicaciones**: lista de apps instaladas y, para la seleccionada, ajustes de funcionamiento (activa, mostrar en el Dock, inicio automático, siempre por encima, recordar ventana, permitir varias ventanas, tamaño predeterminado, notificaciones, notificación de prueba y restaurar valores de fábrica). En `sistema`, `enabled` y `pinnedToDock` están protegidos: la interfaz los muestra bloqueados y el backend rechaza cambiarlos con `422 VALIDATION_ERROR`.
-5. **Acerca de**: versión `Alpha YY.DDMM.HHMM`, entorno (Node.js, SQL Server, conexión, PWA), instalación de la PWA, búsqueda de actualizaciones (comprueba el service worker) y acciones de soporte.
+1. **General**: datos de la cuenta con sesión (nombre, usuario, empresa, rol), **Cambiar clave…** (exige la clave actual y cierra las demás sesiones), **Cerrar sesión**, formato de reloj (24 h y segundos) y **Reiniciar escritorio** (cierra las ventanas y reabre las apps con `autoStart`).
+2. **Apariencia** (`sistema.preferences`): modo Automático/Claro/Oscuro, color de acento (6 opciones), fondo de pantalla (5 opciones), reducir transparencia y reducir movimiento.
+3. **Escritorio y Dock** (`sistema.preferences`): posición del Dock (inferior/izquierda/derecha), tamaño (pequeño/mediano/grande), ampliación al pasar el cursor, ocultar automáticamente y vista previa del reloj.
+4. **Empresas** (solo administración de plataforma): listado de empresas registradas con datos de ubicación, comunicación, identificación fiscal, información general y recuento de usuarios; botón **Registrar empresa** con el formulario completo y la cuenta administradora inicial.
+5. **Usuarios y accesos** (`sistema.users`): resumen de usuarios, listado con rol, estado, empresa, accesos y último acceso; botones para crear, editar y eliminar usuarios (con selección de empresa si eres administración de plataforma, rol de administrador, cuenta activa y lista de accesos leída de `dbo.permissions`); catálogo de accesos disponibles al final.
+6. **Aplicaciones** (`sistema.apps`): lista de apps instaladas y, para la seleccionada, ajustes de funcionamiento (activa, mostrar en el Dock, inicio automático, siempre por encima, recordar ventana, permitir varias ventanas, tamaño predeterminado, notificaciones, notificación de prueba y restaurar valores de fábrica). En `sistema`, `enabled` y `pinnedToDock` están protegidos: la interfaz los muestra bloqueados y el backend rechaza cambiarlos con `422 VALIDATION_ERROR`.
+7. **Acerca de**: versión `Alpha YY.MMDD.HHSS`, entorno (Node.js, SQL Server, conexión, PWA), instalación de la PWA, búsqueda de actualizaciones (comprueba el service worker) y acciones de soporte.
 
 La app mantiene la barra lateral fija y se adapta a móvil (≤ 740 px de ancho del contenedor): la navegación pasa a una barra superior horizontal y las ventanas se maximizan automáticamente.
 
@@ -277,15 +322,15 @@ La app mantiene la barra lateral fija y se adapta a móvil (≤ 740 px de ancho 
 
 - **Manifest** (`frontend/public/manifest.webmanifest`): nombre, idioma `es`, `display: standalone`, `start_url: /`, iconos 192/512 y maskable, y accesos directos.
 - **Service Worker** (`frontend/public/sw.js`):
-  - Precaché del shell completo: **42 recursos** (HTML, CSS, JS, iconos, fondos, manifest y `/config.js`).
+  - Precaché del shell completo: **44 recursos** (HTML, CSS, JS, iconos, fondos, manifest y `/config.js`).
   - Navegaciones: red primero, con caída a `index.html` en caché.
   - Recursos estáticos: caché primero.
   - `/config.js`: red primero, con copia en caché y respuesta derivada de emergencia.
-  - La API (`/api/…` del backend, en otro origen) nunca se cachea; los datos offline salen de la caché de bootstrap en `localStorage` (`dinamic.os.bootstrap.v1`).
-  - Caché: `dinamic-os-alpha-YY.DDMM.HHMM-shell` (el nombre se actualiza con `npm run version`).
+  - La API (`/api/…` del backend, en otro origen) nunca se cachea; los datos offline salen de la caché de bootstrap en `localStorage` (`dinamic.os.bootstrap.v2`, guardada por usuario).
+  - Caché: `dinamic-os-alpha-YY.MMDD.HHSS-shell` (el nombre se actualiza con `npm run version`).
   - Cuando hay una versión nueva del service worker, la app avisa con la notificación «Nueva versión disponible» y un botón «Actualizar» que activa el worker nuevo y recarga.
 - **Instalación**: botón en SISTEMA › Acerca de o menú de marca; usa el diálogo nativo (`beforeinstallprompt`) y, si no está disponible, muestra una ayuda con instrucciones.
-- **Sin conexión**: si el escritorio se cargó antes, una recarga sin red funciona desde el service worker; los datos salen de `localStorage`. Los cambios intentados sin red se revierten con el aviso «Sin conexión con el servidor. El cambio no se guardó.». Al volver la red, la app consulta `/api/health` cada 12 s, resincroniza todo con SQL Server y muestra «De nuevo en línea». Si la base de datos está caída (HTTP 503), **no** se usa la caché: se informa del error real.
+- **Sin conexión**: si el escritorio se cargó antes con una sesión iniciada, una recarga sin red funciona desde el service worker y los datos salen de la caché de bootstrap del usuario. Los cambios intentados sin red se revierten con el aviso «Sin conexión con el servidor. El cambio no se guardó.». Al volver la red, la app consulta `/api/health` cada 12 s, resincroniza todo con SQL Server y muestra «De nuevo en línea». Si la base de datos está caída (HTTP 503) o no hay sesión válida, **no** se usa la caché: se informa del error real o se pide iniciar sesión.
 
 > **Importante al modificar el frontend**: si cambias cualquier archivo incluido en `PRECACHE` o en `frontend/public/js`, ejecuta `npm run version` (regenera la versión y el nombre de la caché en `sw.js`) antes de probar. El navegador detectará el worker nuevo y ofrecerá actualizar; si no, fuerza recarga o borra la caché del sitio. Para cambios solo de servidor (`backend/` o `frontend/server/`) no hace falta.
 
@@ -310,33 +355,57 @@ Service Worker (mismo origen :8080)         → cachea solo recursos del fronten
 - `GET /api/health` responde siempre `200` con `ok: true|false` según SQL Server; el resto de rutas de datos dependen de la base de datos.
 - Si SQL Server no está disponible al arrancar, el servidor sigue escuchando, `/api/bootstrap` y las rutas de datos responden `503`, y un temporizador reintenta la conexión cada 5 s (también `GET /api/health` dispara un intento en segundo plano). Al conectar, el bootstrap crea la base `DinamicOS` si no existe y ejecuta `backend/sql/schema.sql` (idempotente, bloques separados por `GO`).
 - El backend **no sirve el escritorio**: cualquier ruta que no sea de la API (incluida `/index.html`) responde `404` JSON indicando que el escritorio lo sirve el módulo frontend.
-- Errores consistentes en JSON: `{ "error": { "code", "message", "details" } }` → `400 INVALID_JSON`, `404 NOT_FOUND`, `413 PAYLOAD_TOO_LARGE`, `422 VALIDATION_ERROR`, `503 DATABASE_UNAVAILABLE`, `500 INTERNAL_ERROR`.
+- Errores consistentes en JSON: `{ "error": { "code", "message", "details" } }` → `400 INVALID_JSON`, `401 UNAUTHENTICATED` / `INVALID_CREDENTIALS` / `SESSION_EXPIRED`, `403 FORBIDDEN` / `USER_DISABLED` / `COMPANY_DISABLED`, `404 NOT_FOUND`, `409 COMPANY_REFERENCE_TAKEN` / `COMPANY_TAX_ID_TAKEN` / `USERNAME_TAKEN`, `413 PAYLOAD_TOO_LARGE`, `422 VALIDATION_ERROR`, `503 DATABASE_UNAVAILABLE`, `500 INTERNAL_ERROR`.
+- Esquema SQL (`backend/sql/schema.sql`): tablas `dbo.companies`, `dbo.permissions`, `dbo.users` (con `company_id`), `dbo.user_permissions`, `dbo.user_sessions`, `dbo.preferences`, `dbo.apps`. Las migraciones son idempotentes para bases ya creadas.
+- Seguridad: claves con hash scrypt con sal (`security.js`), tokens de sesión opacos de 32 bytes guardados como hash SHA-256 en `dbo.user_sessions`, caducidad de 12 h (`SESSION_TTL_HOURS`) y limpieza de sesiones caducadas al crear una nueva.
 
 #### API REST
 
 | Método y ruta | Descripción |
 | --- | --- |
 | `GET /` | Información del servicio backend (`service`, `name`, `version`, `frontend`, `api`, `health`, estado de BD). |
-| `GET /api/health` | Salud del backend y de SQL Server, versión, uptime y datos de la base. |
-| `GET /api/bootstrap` | Todo lo necesario para arrancar el escritorio: `preferences`, `apps` y `system`. |
-| `GET /api/preferences` | Preferencias globales. |
-| `PATCH /api/preferences` | Actualiza una o más preferencias (parcial). Devuelve las preferencias completas. |
-| `GET /api/apps` | Lista de aplicaciones instaladas y sus ajustes. |
-| `GET /api/apps/:id` | Una aplicación por `id` (`404` si no existe). |
-| `PATCH /api/apps/:id` | Actualiza ajustes de funcionamiento de la app. `sistema` protege `enabled` y `pinnedToDock`. |
-| `POST /api/apps/:id/reset` | Restaura los ajustes de funcionamiento de la app a los valores de fábrica. |
+| `GET /api/health` | Salud del backend y de SQL Server, versión, uptime y datos de la base. Público. |
+| `POST /api/auth/login` | Inicia sesión (`{ username, password }`); devuelve `token`, `expiresAt` y `user`. Público. |
+| `GET /api/auth/session` | Indica si el token enviado sigue siendo válido (`{ authenticated, user?, session? }`). Público. |
+| `POST /api/auth/logout` | Revoca el token actual. Público. |
+| `GET /api/auth/me` | Usuario y sesión actuales + catálogo de accesos (`permissions`). Requiere sesión. |
+| `POST /api/auth/password` | Cambia la clave propia (`{ currentPassword, newPassword }`) y cierra las demás sesiones. |
+| `GET /api/bootstrap` | Datos para arrancar el escritorio: `preferences`, `apps` permitidas, `system`, `user`, `permissions`, `appPermissions` y `session`. Requiere sesión. |
+| `GET /api/permissions` | Catálogo de accesos activos leído de `dbo.permissions`. Requiere sesión. |
+| `GET /api/companies` | Lista de empresas con recuento de usuarios + catálogo de accesos. Solo administración de plataforma. |
+| `POST /api/companies` | Registra una empresa (incluye `region`, `website`, etc.) y crea su administrador con todos los accesos (`201`). Solo administración de plataforma. |
+| `GET /api/users` | Usuarios del ámbito (todos o solo la empresa propia), `permissions` y `companies` (solo plataforma). Requiere `sistema.users`. |
+| `POST /api/users` | Crea un usuario (`username`, `displayName`, `email`, `phone`, `password`, `companyId`, `isAdmin`, `active`, `permissions`). Requiere `sistema.users`. |
+| `PATCH /api/users/:id` | Actualiza un usuario (`username`, `displayName`, `email`, `phone`, `password`, rol, estado y accesos; sin cambiar su empresa). Requiere `sistema.users`. |
+| `DELETE /api/users/:id` | Elimina un usuario y cierra sus sesiones. Requiere `sistema.users`. |
+| `GET /api/preferences` | Preferencias globales. Requiere sesión. |
+| `PATCH /api/preferences` | Actualiza una o más preferencias (parcial). Requiere `sistema.preferences`. |
+| `GET /api/apps` | Lista de aplicaciones instaladas y sus ajustes. Requiere `sistema.access`. |
+| `GET /api/apps/:id` | Una aplicación por `id` (`404` si no existe). Requiere `sistema.access`. |
+| `PATCH /api/apps/:id` | Actualiza ajustes de funcionamiento de la app. Requiere `sistema.apps`. `sistema` protege `enabled` y `pinnedToDock`. |
+| `POST /api/apps/:id/reset` | Restaura los ajustes de funcionamiento de la app a los valores de fábrica. Requiere `sistema.apps`. |
 
 Ejemplos:
 
 ```bash
 curl http://localhost:3000/api/health
-curl http://localhost:3000/api/bootstrap
+
+# Iniciar sesión y guardar el token
+TOKEN=$(curl -s http://localhost:3000/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"DinamicOS!2025"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+
+curl http://localhost:3000/api/bootstrap -H "Authorization: Bearer $TOKEN"
+
+# Registrar una empresa (crea su administrador con todos los accesos)
+curl -X POST http://localhost:3000/api/companies \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"Acme Ibérica","reference":"ACME-01","taxId":"B12345678","email":"hola@acme.test","adminUsername":"admin.acme","adminPassword":"AcmeClave123"}'
+
+# Cambiar una preferencia
 curl -X PATCH http://localhost:3000/api/preferences \
-  -H 'Content-Type: application/json' -H 'Origin: http://localhost:8080' \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"accent":"purple","clock24":false}'
-curl -X PATCH http://localhost:3000/api/apps/sistema \
-  -H 'Content-Type: application/json' -H 'Origin: http://localhost:8080' \
-  -d '{"defaultWidth":1100,"allowMultiple":true}'
 ```
 
 Preferencias (`backend/src/defaults.js`): `appearance`, `accent`, `wallpaper`, `dockSize`, `dockPosition`, `dockMagnify`, `dockAutoHide`, `reduceMotion`, `reduceTransparency`, `clock24`, `showSeconds`, `userName`. Cualquier clave desconocida, tipo incorrecto o valor fuera de rango devuelve `422 VALIDATION_ERROR` y no altera lo guardado.
@@ -356,8 +425,9 @@ Módulos del cliente (`frontend/public/js/core/`):
 
 | Módulo | Responsabilidad |
 | --- | --- |
-| `api.js` | Cliente HTTP: usa `API_BASE` de `window.__DINAMIC_CONFIG__` (o deriva `<protocolo>://<host>:3000/api` como respaldo), `fetch` con JSON, timeout de 20 s, `credentials: 'omit'`, errores `ApiError` con `status`, `code` y `isNetworkError`. |
-| `store.js` | Estado global de la sesión; bootstrap online o desde caché solo ante error de red; mutaciones optimistas con tokens por clave, rollback y emisión de eventos; caché en `localStorage`. |
+| `api.js` | Cliente HTTP: usa `API_BASE` de `window.__DINAMIC_CONFIG__` (o deriva `<protocolo>://<host>:3000/api` como respaldo), `fetch` con JSON, timeout de 20 s, `credentials: 'omit'`, cabecera `Authorization: Bearer`, errores `ApiError` con `status`, `code` y `isNetworkError`, y aviso de sesión caducada ante `401`. Persiste el token en `localStorage` (`dinamic.os.session.v1`). |
+| `store.js` | Estado global de la sesión (usuario, permisos, apps, preferencias); `hasPermission()` y `canAccessApp()`; bootstrap online o desde caché por usuario solo ante error de red; mutaciones optimistas con tokens por clave, rollback y emisión de eventos; caché en `localStorage` (`dinamic.os.bootstrap.v2`). |
+| `login.js` | Pantalla de acceso: formulario, mostrar/ocultar clave, estados de carga y avisos. |
 | `preferences.js` | Aplica preferencias al DOM (`data-theme`, `data-accent`, fondos, Dock) y escucha eventos. |
 | `windowManager.js` | Ventanas: geometría, arrastre/redimensionado con pointer capture, foco, maximizar, minimizar, cerrar, persistencia de límites. |
 | `dock.js` | Dock dinámico según apps fijadas y preferencias; tooltips, indicador de app en ejecución y revelado con autoocultado. |
@@ -369,13 +439,13 @@ Módulos del cliente (`frontend/public/js/core/`):
 | `icons.js` | Iconos SVG internos (sin fuentes ni CDN externos). |
 | `events.js`, `utils.js`, `constants.js` | Bus de eventos, utilidades (`escapeHtml`, `iconUrl`, atajos) y constantes de UI. |
 
-La aplicación SISTEMA vive en `frontend/public/js/apps/system/index.js` y se registra en `frontend/public/js/apps/index.js` mediante el registro de aplicaciones (`appRegistry.js`). El registro define `id`, metadatos, `mount`, `unmount` y `iconUrl`; las ventanas se crean con `wm.openApp(id, opciones)`.
+La aplicación SISTEMA vive en `frontend/public/js/apps/system/index.js` (vistas generales y de configuración) y `frontend/public/js/apps/system/admin.js` (Empresas, Usuarios y accesos, clave). Se registra en `frontend/public/js/apps/index.js` mediante el registro de aplicaciones (`appRegistry.js`). El registro define `id`, metadatos, `mount`, `unmount` y `iconUrl`; las ventanas se crean con `wm.openApp(id, opciones)`. `main.js` coordina el arranque, la pantalla de acceso, el cierre de sesión, la caducidad de sesión y el sondeo de salud.
 
 ### Versión
 
 - `backend/src/version.js` y `frontend/server/version.js` leen `<raíz>/VERSION`, validan el patrón `^Alpha \d{2}\.\d{4}\.\d{4}$` y, si el archivo falta o no es válido, calculan la versión con la fecha actual para no romper el arranque.
-- `formatVersion(fecha)` documenta el orden `YY.DDMM.HHMM` (día antes que mes) y está cubierto por pruebas.
-- `scripts/version.mjs` actualiza `VERSION`, `package.json` (raíz, backend, frontend), `package-lock.json` y `const VERSION` de `frontend/public/sw.js`. La caché usa el nombre `dinamic-os-alpha-YY.DDMM.HHMM-shell`.
+- `formatVersion(fecha)` documenta el orden `YY.MMDD.HHSS` (mes antes que día; hora y segundos) y está cubierto por pruebas.
+- `scripts/version.mjs` actualiza `VERSION`, `package.json` (raíz, backend, frontend), `package-lock.json` y `const VERSION` de `frontend/public/sw.js`. La caché usa el nombre `dinamic-os-alpha-YY.MMDD.HHSS-shell`.
 
 ## Cómo añadir una aplicación
 
@@ -396,14 +466,14 @@ npm test
 
 Ejecuta, en este orden:
 
-- **Backend** (`backend/tests/*.test.js`): 30 pruebas en 5 suites (`api.test.js` y `tls.test.js`). `api.test.js` arranca el servidor real en un puerto libre contra SQL Server, restablece las preferencias y SISTEMA a fábrica antes y después, y valida salud/bootstrap, versión Alpha, cabeceras y CSP de API, CORS (permitido, preflight, `403` y ausencia de `Origin`), preferencias (incluidos recortes, rangos, tipos, JSON inválido y no alterar lo guardado ante un PATCH inválido), aplicaciones (protección de `sistema`, rangos, reset, `404`) y las rutas de servicio. `tls.test.js` valida la generación de la CA local, la firma del certificado del servidor, la reutilización/renovación y un servidor HTTPS real. Requiere SQL Server disponible.
-- **Frontend** (`frontend/tests/server.test.js`): 13 pruebas en 4 suites, sin base de datos. Arranca el servidor del frontend en puertos libres y valida el escritorio (`/`, `/index.html`, `/config.js` antes del módulo), cabeceras y CSP con el origen de la API, estáticos y caché, rutas SPA y `404`, `/config.js` derivado del host/puerto/`API_URL`, manifest, service worker, versión de caché Alpha, que los 42 recursos precacheados existen, y un servidor HTTPS real con certificado autofirmado.
+- **Backend** (`backend/tests/*.test.js`): 57 pruebas en 7 suites (`api.test.js` y `tls.test.js`). `api.test.js` arranca el servidor real en un puerto libre contra SQL Server, inicia sesión con la cuenta administradora inicial, restablece preferencias y SISTEMA a fábrica antes y después, y valida salud/bootstrap, versión Alpha, cabeceras y CSP de API, CORS, preferencias, aplicaciones, autenticación y sesiones (401, credenciales, `/auth/me`, `/auth/session`, logout, cambio de clave), catálogo de accesos en `dbo.permissions`, registro de empresas (validación, normalización, duplicados, transacción con administrador), aislamiento multiempresa, gestión de usuarios y accesos, protecciones del último administrador activo y autoprotección de la propia cuenta. Las empresas y usuarios de prueba se crean con prefijo `TST-…` y se eliminan al terminar. `tls.test.js` valida la CA local, la firma del certificado, la reutilización/renovación, un servidor HTTPS real y el formato `Alpha YY.MMDD.HHSS`. Requiere SQL Server disponible.
+- **Frontend** (`frontend/tests/server.test.js`): 13 pruebas en 4 suites, sin base de datos. Arranca el servidor del frontend en puertos libres y valida el escritorio (`/`, `/index.html`, `/config.js` antes del módulo), cabeceras y CSP con el origen de la API, estáticos y caché, rutas SPA y `404`, `/config.js` derivado del host/puerto/`API_URL`, manifest, service worker, versión de caché Alpha, que los 44 recursos precacheados existen, y un servidor HTTPS real con certificado autofirmado.
 
 Notas:
 
-- El test del backend modifica la base de datos y restaura los valores de fábrica al empezar y al terminar.
+- El test del backend modifica la base de datos (preferencias, SISTEMA y datos `TST-…`) y restaura los valores de fábrica al empezar y al terminar; no toca la cuenta `admin` ni las empresas reales.
 - Los certificados generados por los tests van a directorios temporales; no tocan `certs/`.
-- Para pruebas E2E manuales con Playwright/Chrome: arranca `npm start`, abre `http://127.0.0.1:8080` (la API está en `http://127.0.0.1:3000`) y comprueba arranque, SISTEMA, ventanas, Dock, Launchpad, menús, Centro de control, PWA/offline y móvil; para HTTPS arranca `npm run start:https` y confía en la CA local si quieres probar el service worker.
+- Para pruebas E2E manuales con Playwright/Chrome: arranca `npm start`, abre `http://127.0.0.1:8080` (la API está en `http://127.0.0.1:3000`), inicia sesión con `admin` / `DinamicOS!2025` y comprueba el escritorio, SISTEMA › Empresas, SISTEMA › Usuarios y accesos, cambio de clave, cierre de sesión, ventanas, Dock, Launchpad, menús, Centro de control, PWA/offline y móvil; para HTTPS arranca `npm run start:https` y confía en la CA local si quieres probar el service worker.
 
 ## Electron (escritorio nativo)
 
@@ -436,14 +506,16 @@ El binario de Electron no viene instalado en el repositorio; la integración est
 | SQL Server no disponible (`503 DATABASE_UNAVAILABLE`) | Comprueba el contenedor (`docker ps`), que `DB_SERVER`, `DB_PORT`, `DB_USER` y `DB_PASSWORD` en `backend/.env` sean correctos y que el puerto 1433 esté accesible. El backend reintenta cada 5 s; no hace falta reiniciarlo. |
 | El escritorio no arranca sin conexión | Solo funciona si se cargó antes con red (para tener el service worker y la caché de bootstrap). Si la base de datos está caída (503), la app no usa la caché y muestra el error. |
 | Cambié archivos del frontend y el navegador muestra la versión antigua | El service worker sirve la caché anterior. Ejecuta `npm run version` para cambiar la versión y el nombre de la caché de `sw.js`; acepta la notificación «Nueva versión disponible» o recarga forzando. |
-| `npm run version` no cambia la versión | Es normal si se ejecuta dos veces en el mismo minuto: el formato tiene resolución de minuto (`HHMM`). |
+| `npm run version` no cambia la versión | El formato `HHSS` usa hora y segundos; si se ejecuta dos veces en el mismo segundo puede coincidir. Vuelve a ejecutarlo o pasa una versión explícita. |
 | Regeneré los certificados y vuelve el aviso | `npm run certs` crea una CA nueva; vuelve a ejecutar `npm run certs:trust` y reinicia el navegador. |
 | El contenedor `DINAMIC` ya existe y `npm run db:up` no arranca | No ejecutes `db:up`: ya tienes SQL Server en `127.0.0.1:1433`. `docker-compose.yml` es para instalaciones nuevas (contenedor `dinamic-os-sqlserver`). |
 | `npm run desktop` falla con «Electron no encontrado» | Ejecuta antes `npm run desktop:install`. |
 
 ## Notas y límites del prototipo
 
-- No hay autenticación ni multiusuario: las preferencias son globales y las apps se siembran en SQL Server.
+- El auto-registro público de empresas no existe: solo la administración de plataforma (`admin`) registra empresas y crea su administrador. No hay recuperación de clave por correo ni verificación en dos pasos; una persona administradora puede asignar una clave nueva desde Usuarios y accesos.
+- Las preferencias de escritorio (apariencia, fondo, Dock, reloj) son globales para toda la instalación; la gestión de usuarios y la pertenencia a empresas sí están aisladas por empresa.
+- El catálogo de accesos se siembra con cuatro permisos de SISTEMA y se guarda en `dbo.permissions`; no hay todavía una interfaz para añadir accesos nuevos (se pueden insertar en la tabla).
 - Los certificados locales son autofirmados (CA propia) y sirven para desarrollo/pruebas; en producción usa certificados de confianza pública o corporativa.
 - El backend no sirve el frontend y el frontend no sirve la API: son dos servidores y dos módulos independientes que se comunican por CORS.
 - No se usan fuentes externas, CDNs ni frameworks de UI; todos los iconos, fondos y estilos son locales.
@@ -452,4 +524,4 @@ El binario de Electron no viene instalado en el repositorio; la integración est
 
 ---
 
-**Dinamic OS `Alpha 26.2712.1043`** — escritorio, API, PWA y persistencia listos para crecer.
+**Dinamic OS `Alpha 26.1228.0858`** — escritorio, API, PWA, autenticación y plataforma multiempresa listos para crecer.

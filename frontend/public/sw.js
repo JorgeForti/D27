@@ -7,7 +7,7 @@
  * - La API (/api/…) vive en otro origen (backend, puerto 3000) y nunca se
  *   cachea: los datos los gestiona la app (SQL Server y bootstrap en localStorage).
  */
-const VERSION = 'dinamic-os-alpha-26.1227.1135';
+const VERSION = 'dinamic-os-alpha-26.1228.0858';
 const CACHE = `${VERSION}-shell`;
 const INDEX_KEY = '/index.html';
 const CONFIG_KEY = '/config.js';
@@ -26,6 +26,7 @@ const PRECACHE = [
   '/js/main.js',
   '/js/apps/index.js',
   '/js/apps/system/index.js',
+  '/js/apps/system/admin.js',
   '/js/core/api.js',
   '/js/core/appRegistry.js',
   '/js/core/constants.js',
@@ -34,6 +35,7 @@ const PRECACHE = [
   '/js/core/events.js',
   '/js/core/icons.js',
   '/js/core/launchpad.js',
+  '/js/core/login.js',
   '/js/core/menubar.js',
   '/js/core/preferences.js',
   '/js/core/pwa.js',

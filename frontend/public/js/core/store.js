@@ -1,14 +1,14 @@
-import { api, ApiError } from './api.js';
+import { api, ApiError, getSessionToken } from './api.js';
 import { emit } from './events.js';
 
-const CACHE_KEY = 'dinamic.os.bootstrap.v1';
+const CACHE_KEY = 'dinamic.os.bootstrap.v2';
 
 function readCache() {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed?.data?.preferences || !Array.isArray(parsed.data.apps)) return null;
+    if (!parsed?.data?.preferences || !Array.isArray(parsed.data.apps) || !parsed.data.user) return null;
     return parsed;
   } catch {
     return null;
@@ -20,18 +20,29 @@ function normalizeData(data) {
     preferences: { ...data.preferences },
     apps: data.apps.map((app) => ({ ...app })),
     system: data.system ? { ...data.system } : null,
+    user: data.user ? { ...data.user, permissions: [...(data.user.permissions || [])] } : null,
+    permissions: Array.isArray(data.permissions) ? data.permissions.map((item) => ({ ...item })) : [],
+    appPermissions: data.appPermissions ? { ...data.appPermissions } : {},
+    session: data.session ? { ...data.session } : null,
   };
 }
 
 /**
  * Estado global de la sesión. El servidor SQL es la fuente de verdad; las
  * mutaciones se aplican de forma optimista y se revierten si fallan.
+ *
+ * Todo el estado es por usuario: al cerrar sesión se limpia por completo,
+ * incluida la caché local usada para el modo sin conexión.
  */
 class Store {
   constructor() {
     this.prefs = null;
     this.apps = [];
     this.system = null;
+    this.user = null;
+    this.permissions = [];
+    this.appPermissions = {};
+    this.session = null;
     this.offline = false;
     this.fromCache = false;
     this.cachedAt = null;
@@ -43,6 +54,18 @@ class Store {
     this._persistTimer = null;
   }
 
+  /** true si la cuenta tiene el acceso indicado (los administradores tienen todos). */
+  hasPermission(permission) {
+    if (!this.user) return false;
+    return this.user.isAdmin === true || (this.user.permissions || []).includes(permission);
+  }
+
+  /** true si la cuenta puede abrir la aplicación indicada (según su acceso mínimo). */
+  canAccessApp(appId) {
+    const required = this.appPermissions?.[appId];
+    return !required || this.hasPermission(required);
+  }
+
   async boot() {
     try {
       const data = await api.bootstrap();
@@ -51,14 +74,16 @@ class Store {
       this.fromCache = false;
       this.cachedAt = null;
       this._persistCacheNow();
+      this._announce({ source: 'refresh' });
       return { offline: false };
     } catch (error) {
       const cached = readCache();
-      if (cached && error instanceof ApiError && error.isNetworkError) {
+      if (cached && error instanceof ApiError && error.isNetworkError && getSessionToken()) {
         this._hydrate(cached.data);
         this.offline = true;
         this.fromCache = true;
         this.cachedAt = cached.savedAt || null;
+        this._announce({ source: 'refresh' });
         return { offline: true, cached: true, cachedAt: this.cachedAt };
       }
       throw error;
@@ -70,26 +95,38 @@ class Store {
     const data = await api.bootstrap();
     const previousPrefs = this.prefs ? { ...this.prefs } : null;
     const previousApps = this.apps.map((app) => ({ ...app }));
+    const previousUser = this.user ? { ...this.user } : null;
     this._hydrate(data);
     this.offline = false;
     this.fromCache = false;
     this.cachedAt = null;
     this._persistCacheNow();
+    this._announce({ source: 'refresh', previousPrefs, previousApps, previousUser });
+    return data;
+  }
 
-    emit('prefs:changed', {
-      preferences: this.prefs,
-      previous: previousPrefs,
-      keys: Object.keys(this.prefs),
-      source: 'refresh',
-    });
+  _announce({ source = 'refresh', previousPrefs = null, previousApps = null, previousUser = undefined } = {}) {
+    if (this.prefs) {
+      emit('prefs:changed', {
+        preferences: this.prefs,
+        previous: previousPrefs,
+        keys: Object.keys(this.prefs),
+        source,
+      });
+    }
     emit('apps:changed', {
       apps: this.apps,
       previousApps,
       keys: null,
-      source: 'refresh',
+      source,
     });
-    emit('system:changed', { system: this.system, offline: false });
-    return data;
+    emit('auth:changed', {
+      user: this.user,
+      previous: previousUser === undefined ? null : previousUser,
+      permissionsChanged: previousUser ? JSON.stringify(previousUser.permissions) !== JSON.stringify(this.user?.permissions) : false,
+      source,
+    });
+    emit('system:changed', { system: this.system, offline: this.offline });
   }
 
   _hydrate(data) {
@@ -97,6 +134,10 @@ class Store {
     this.prefs = normalized.preferences;
     this.apps = normalized.apps;
     this.system = normalized.system;
+    this.user = normalized.user;
+    this.permissions = normalized.permissions;
+    this.appPermissions = normalized.appPermissions;
+    this.session = normalized.session;
     this._prefTokens.clear();
     this._appTokens.clear();
   }
@@ -107,7 +148,15 @@ class Store {
         CACHE_KEY,
         JSON.stringify({
           savedAt: Date.now(),
-          data: { preferences: this.prefs, apps: this.apps, system: this.system },
+          data: {
+            preferences: this.prefs,
+            apps: this.apps,
+            system: this.system,
+            user: this.user,
+            permissions: this.permissions,
+            appPermissions: this.appPermissions,
+            session: this.session,
+          },
         }),
       );
     } catch {
@@ -118,6 +167,28 @@ class Store {
   _schedulePersist() {
     clearTimeout(this._persistTimer);
     this._persistTimer = setTimeout(() => this._persistCacheNow(), 200);
+  }
+
+  /** Limpia todo el estado y la caché local (al cerrar sesión o caducar). */
+  clear() {
+    clearTimeout(this._persistTimer);
+    this.prefs = null;
+    this.apps = [];
+    this.system = null;
+    this.user = null;
+    this.permissions = [];
+    this.appPermissions = {};
+    this.session = null;
+    this.offline = false;
+    this.fromCache = false;
+    this.cachedAt = null;
+    this._prefTokens.clear();
+    this._appTokens.clear();
+    try {
+      localStorage.removeItem(CACHE_KEY);
+    } catch {
+      /* almacenamiento bloqueado */
+    }
   }
 
   getApp(id) {

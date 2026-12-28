@@ -100,7 +100,17 @@ export const USERNAME_PATTERN = /^[a-z0-9._-]{3,24}$/;
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
 const DISPLAY_NAME_MAX_LENGTH = 60;
-const USER_FIELDS = new Set(['username', 'displayName', 'password', 'isAdmin', 'active', 'permissions']);
+const USER_FIELDS = new Set([
+  'username',
+  'displayName',
+  'email',
+  'phone',
+  'password',
+  'isAdmin',
+  'active',
+  'permissions',
+  'companyId',
+]);
 
 function assertUserFields(body) {
   if (!isPlainObject(body)) {
@@ -172,23 +182,37 @@ function cleanBoolean(value, key) {
  * Valida la lista de accesos. Los accesos de SISTEMA implican también
  * «sistema.access» para que el usuario pueda abrir la aplicación donde se usan.
  */
-export function cleanPermissions(value) {
+export function cleanPermissions(value, validIds = PERMISSION_IDS) {
   if (!Array.isArray(value)) {
     throw new ValidationError('Los accesos deben ser una lista.', { field: 'permissions' });
   }
   const requested = new Set();
   for (const item of value) {
-    if (typeof item !== 'string' || !PERMISSION_IDS.includes(item)) {
+    if (typeof item !== 'string' || !validIds.includes(item)) {
       throw new ValidationError(`Permiso desconocido: "${String(item)}".`, { field: 'permissions' });
     }
     requested.add(item);
   }
   const needsSistema = [...requested].some((id) => id.startsWith(SISTEMA_PERMISSION_PREFIX));
   if (needsSistema) requested.add('sistema.access');
-  return PERMISSION_IDS.filter((id) => requested.has(id));
+  const ordered = validIds.filter((id) => requested.has(id));
+  // Si el catálogo de la base de datos no incluyera «sistema.access», se conserva
+  // igualmente para que los accesos de SISTEMA sigan siendo utilizables.
+  if (requested.has('sistema.access') && !ordered.includes('sistema.access')) {
+    ordered.unshift('sistema.access');
+  }
+  return ordered;
 }
 
-export function validateNewUser(body) {
+function cleanCompanyId(value) {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new ValidationError('Selecciona una empresa válida para el usuario.', { field: 'companyId' });
+  }
+  return id;
+}
+
+export function validateNewUser(body, { validPermissions = PERMISSION_IDS } = {}) {
   const keys = assertUserFields(body);
   if (!keys.includes('username')) throw new ValidationError('El nombre de usuario es obligatorio.', { field: 'username' });
   if (!keys.includes('displayName')) throw new ValidationError('El nombre visible es obligatorio.', { field: 'displayName' });
@@ -197,26 +221,195 @@ export function validateNewUser(body) {
   const clean = {
     username: cleanUsername(body.username),
     displayName: cleanDisplayName(body.displayName),
+    email: cleanEmail(body.email),
+    phone: cleanPhone(body.phone),
     password: cleanPassword(body.password),
     isAdmin: keys.includes('isAdmin') ? cleanBoolean(body.isAdmin, 'isAdmin') : false,
     active: keys.includes('active') ? cleanBoolean(body.active, 'active') : true,
-    permissions: keys.includes('permissions') ? cleanPermissions(body.permissions) : [],
+    permissions: keys.includes('permissions') ? cleanPermissions(body.permissions, validPermissions) : [],
   };
-  if (clean.isAdmin) clean.permissions = [...PERMISSION_IDS];
+  if (keys.includes('companyId') && body.companyId !== null && body.companyId !== undefined) {
+    clean.companyId = cleanCompanyId(body.companyId);
+  }
+  if (clean.isAdmin) clean.permissions = [...validPermissions];
   return clean;
 }
 
-export function validateUserPatch(body) {
+export function validateUserPatch(body, { validPermissions = PERMISSION_IDS } = {}) {
   const keys = assertUserFields(body);
   if (keys.length === 0) throw new ValidationError('No se recibió ningún cambio para actualizar.');
+  if (keys.includes('companyId')) {
+    throw new ValidationError('La empresa de un usuario no se puede cambiar después de crearlo.', {
+      field: 'companyId',
+    });
+  }
   const clean = {};
   if (keys.includes('username')) clean.username = cleanUsername(body.username);
   if (keys.includes('displayName')) clean.displayName = cleanDisplayName(body.displayName);
+  if (keys.includes('email')) clean.email = cleanEmail(body.email);
+  if (keys.includes('phone')) clean.phone = cleanPhone(body.phone);
   if (keys.includes('password')) clean.password = cleanPassword(body.password);
   if (keys.includes('isAdmin')) clean.isAdmin = cleanBoolean(body.isAdmin, 'isAdmin');
   if (keys.includes('active')) clean.active = cleanBoolean(body.active, 'active');
-  if (keys.includes('permissions')) clean.permissions = cleanPermissions(body.permissions);
+  if (keys.includes('permissions')) clean.permissions = cleanPermissions(body.permissions, validPermissions);
   return clean;
+}
+
+/* ───────────────────────────── Empresas ───────────────────────────── */
+
+export const COMPANY_REFERENCE_PATTERN = /^[A-Z0-9][A-Z0-9._-]{1,39}$/;
+const COMPANY_FIELDS = new Set([
+  'name',
+  'reference',
+  'address',
+  'city',
+  'region',
+  'country',
+  'website',
+  'phone',
+  'email',
+  'taxId',
+  'generalInfo',
+  'adminUsername',
+  'adminDisplayName',
+  'adminPassword',
+]);
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_PATTERN = /^[0-9+().\-\s]{5,40}$/;
+const URL_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:/i;
+
+function cleanText(value, { field, label, required = false, max = 120, uppercase = false }) {
+  if (value === undefined || value === null) value = '';
+  if (typeof value !== 'string') {
+    throw new ValidationError(`${label} debe ser texto.`, { field });
+  }
+  let normalized = value
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
+    .replace(/[\t\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (uppercase) normalized = normalized.toUpperCase();
+  if (required && normalized.length === 0) {
+    throw new ValidationError(`${label} es un campo obligatorio.`, { field });
+  }
+  if (normalized.length > max) {
+    throw new ValidationError(`${label} no puede superar los ${max} caracteres.`, { field });
+  }
+  return normalized;
+}
+
+function cleanEmail(value) {
+  const email = cleanText(value, { field: 'email', label: 'El correo electrónico', max: 120 }).toLowerCase();
+  if (email && !EMAIL_PATTERN.test(email)) {
+    throw new ValidationError('El correo electrónico no tiene un formato válido.', { field: 'email' });
+  }
+  return email;
+}
+
+function cleanPhone(value) {
+  const phone = cleanText(value, { field: 'phone', label: 'El teléfono', max: 40 });
+  if (phone && !PHONE_PATTERN.test(phone)) {
+    throw new ValidationError('El teléfono solo puede contener números, espacios y los signos + ( ) - .', {
+      field: 'phone',
+    });
+  }
+  return phone;
+}
+
+function cleanWebsite(value) {
+  const text = cleanText(value, { field: 'website', label: 'La dirección web', max: 240 });
+  if (!text) return '';
+  if (/\s/.test(text)) {
+    throw new ValidationError('La dirección web no tiene un formato válido.', { field: 'website' });
+  }
+  const candidate = URL_SCHEME_PATTERN.test(text) ? text : `https://${text}`;
+  let url;
+  try {
+    url = new URL(candidate);
+  } catch {
+    throw new ValidationError('La dirección web no tiene un formato válido.', { field: 'website' });
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) {
+    throw new ValidationError('La dirección web debe usar http o https.', { field: 'website' });
+  }
+  if (!url.hostname.includes('.') && url.hostname !== 'localhost') {
+    throw new ValidationError('La dirección web no tiene un formato válido.', { field: 'website' });
+  }
+  return url.href;
+}
+
+/**
+ * Valida el registro de una empresa y las credenciales de su cuenta
+ * administradora inicial. Todos los campos de ubicación/comunicación son
+ * opcionales, pero si se indican se validan y normalizan.
+ */
+export function validateNewCompany(body) {
+  if (!isPlainObject(body)) {
+    throw new ValidationError('El cuerpo de la petición debe ser un objeto JSON.');
+  }
+  for (const key of Object.keys(body)) {
+    if (!COMPANY_FIELDS.has(key)) throw new ValidationError(`Campo desconocido: "${key}".`);
+  }
+
+  const reference = cleanText(body.reference, {
+    field: 'reference',
+    label: 'La referencia',
+    required: true,
+    max: 40,
+    uppercase: true,
+  });
+  if (!COMPANY_REFERENCE_PATTERN.test(reference)) {
+    throw new ValidationError(
+      'La referencia debe tener entre 2 y 40 caracteres y usar solo letras, números, punto, guion o guion bajo.',
+      { field: 'reference' },
+    );
+  }
+
+  const taxId = cleanText(body.taxId, {
+    field: 'taxId',
+    label: 'La identificación fiscal',
+    required: true,
+    max: 40,
+    uppercase: true,
+  });
+  if (taxId.length < 3) {
+    throw new ValidationError('La identificación fiscal debe tener al menos 3 caracteres.', { field: 'taxId' });
+  }
+
+  const email = cleanEmail(body.email);
+  const phone = cleanPhone(body.phone);
+  const company = {
+    name: cleanText(body.name, { field: 'name', label: 'El nombre de la empresa', required: true, max: 160 }),
+    reference,
+    address: cleanText(body.address, { field: 'address', label: 'La dirección', max: 240 }),
+    city: cleanText(body.city, { field: 'city', label: 'El poblado (ciudad)', max: 80 }),
+    region: cleanText(body.region, { field: 'region', label: 'La región (estado)', max: 80 }),
+    country: cleanText(body.country, { field: 'country', label: 'El país', max: 80 }),
+    website: cleanWebsite(body.website),
+    phone,
+    email,
+    taxId,
+    generalInfo: cleanText(body.generalInfo, { field: 'generalInfo', label: 'La información general', max: 1000 }),
+  };
+
+  if (typeof body.adminUsername !== 'string' || body.adminUsername.trim() === '') {
+    throw new ValidationError('El usuario administrador es obligatorio.', { field: 'adminUsername' });
+  }
+  if (typeof body.adminPassword !== 'string' || body.adminPassword === '') {
+    throw new ValidationError('La clave del administrador es obligatoria.', { field: 'adminPassword' });
+  }
+
+  const admin = {
+    username: cleanUsername(body.adminUsername),
+    displayName: cleanDisplayName(
+      typeof body.adminDisplayName !== 'string' || body.adminDisplayName.trim() === ''
+        ? `Administrador de ${company.name}`.slice(0, DISPLAY_NAME_MAX_LENGTH)
+        : body.adminDisplayName,
+    ),
+    password: cleanPassword(body.adminPassword),
+  };
+
+  return { company, admin };
 }
 
 export function validateLogin(body) {

@@ -233,4 +233,176 @@ export function showInstallHelpDialog({ installed = false } = {}) {
   });
 }
 
+/**
+ * Modal con formulario. `bodyHtml` contiene los campos (inputs, selects…).
+ * `onSubmit(formData, form)` puede:
+ *   - devolver un valor → el diálogo se cierra y la promesa se resuelve con él;
+ *   - devolver un string o `{ ok: false, error }` → se muestra como error y el diálogo sigue abierto;
+ *   - lanzar un error → se muestra `error.message` y el diálogo sigue abierto.
+ * `onMount(form, helpers)` permite conectar controles propios antes del primer foco.
+ * Cancelar o Escape resuelven con `null`.
+ */
+export function formDialog({
+  title,
+  bodyHtml,
+  iconName = 'info',
+  tone = 'accent',
+  intro = '',
+  submitLabel = 'Guardar',
+  submitKind = 'primary',
+  cancelLabel = 'Cancelar',
+  danger = false,
+  wide = false,
+  onSubmit = null,
+  onMount = null,
+  initialFocus = null,
+}) {
+  return new Promise((resolve) => {
+    const overlayRoot = document.getElementById('overlay-root');
+    const previousFocus = document.activeElement;
+    const titleId = `form-title-${++modalSeq}`;
+    const layer = document.createElement('div');
+    layer.className = 'modal-layer';
+    layer.innerHTML = `
+      <div class="modal-backdrop" data-form-backdrop></div>
+      <form class="modal-sheet modal-sheet--form ${wide ? 'modal-sheet--wide' : ''} modal-sheet--${tone}" role="dialog" aria-modal="true" aria-labelledby="${titleId}" novalidate>
+        <div class="modal-icon modal-icon--${tone}">${icon(iconName, 24)}</div>
+        <div class="modal-copy">
+          <h2 class="modal-title" id="${titleId}">${escapeHtml(title)}</h2>
+          ${intro ? `<p class="modal-body modal-text">${escapeHtml(intro)}</p>` : ''}
+        </div>
+        <div class="form-body">${bodyHtml}</div>
+        <p class="form-error" data-form-error role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn--secondary" data-form-cancel>${escapeHtml(cancelLabel)}</button>
+          <button type="submit" class="btn btn--${danger ? 'danger' : submitKind}" data-form-submit>${escapeHtml(submitLabel)}</button>
+        </div>
+      </form>`;
+
+    const form = layer.querySelector('form');
+    const errorEl = layer.querySelector('[data-form-error]');
+    const submitBtn = layer.querySelector('[data-form-submit]');
+    const cancelBtn = layer.querySelector('[data-form-cancel]');
+    let closed = false;
+    let busy = false;
+
+    const focusables = () =>
+      [
+        ...form.querySelectorAll(
+          'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+        ),
+      ].filter((el) => !el.hidden && !el.closest('[hidden]') && el.offsetParent !== null);
+
+    const finish = (value) => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onKeyDown, true);
+      layer.classList.add('is-leaving');
+      setTimeout(() => {
+        layer.remove();
+        if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+          previousFocus.focus({ preventScroll: true });
+        }
+      }, 160);
+      resolve(value);
+    };
+
+    const setError = (message) => {
+      errorEl.textContent = message || '';
+      errorEl.hidden = !message;
+    };
+
+    const setBusy = (next) => {
+      busy = Boolean(next);
+      submitBtn.disabled = busy;
+      cancelBtn.disabled = busy;
+      form.classList.toggle('is-busy', busy);
+      form.setAttribute('aria-busy', String(busy));
+      submitBtn.classList.toggle('is-busy', busy);
+    };
+
+    const submit = async () => {
+      if (busy || closed) return;
+      setError('');
+      let result;
+      try {
+        setBusy(true);
+        result = onSubmit ? await onSubmit(new FormData(form), form) : true;
+      } catch (error) {
+        setBusy(false);
+        setError(error?.message || 'No se pudo completar la operación.');
+        return;
+      }
+      setBusy(false);
+      if (closed) return;
+      if (typeof result === 'string') {
+        setError(result);
+        return;
+      }
+      if (result && typeof result === 'object' && result.ok === false) {
+        setError(result.error || 'No se pudo completar la operación.');
+        return;
+      }
+      finish(result === undefined ? true : result);
+    };
+
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!busy) finish(null);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const items = focusables();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !form.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !form.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      submit();
+    });
+    form.addEventListener('input', () => {
+      if (!errorEl.hidden) setError('');
+    });
+    cancelBtn.addEventListener('click', () => {
+      if (!busy) finish(null);
+    });
+    layer.querySelector('[data-form-backdrop]')?.addEventListener('click', () => {
+      if (!busy) finish(null);
+    });
+    document.addEventListener('keydown', onKeyDown, true);
+    overlayRoot.appendChild(layer);
+
+    try {
+      onMount?.(form, { close: finish, setError });
+    } catch (error) {
+      console.error('[dialogs] Error al montar el formulario:', error);
+    }
+
+    requestAnimationFrame(() => {
+      // Si una persona (o una prueba automatizada) ya movió el foco a un
+      // campo del formulario, no se lo robamos.
+      if (form.contains(document.activeElement)) return;
+      const preferred = initialFocus ? form.querySelector(initialFocus) : null;
+      const target =
+        preferred ||
+        form.querySelector('input:not([type="hidden"]):not([disabled])') ||
+        form.querySelector('select:not([disabled])') ||
+        submitBtn;
+      target?.focus({ preventScroll: true });
+    });
+  });
+}
+
 export { altShortcut, isMac };

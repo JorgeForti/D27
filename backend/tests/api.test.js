@@ -15,14 +15,24 @@ import { readProductVersion, VERSION_PATTERN } from '../src/version.js';
 process.env.NODE_ENV = 'test';
 
 const { startServer } = await import('../src/app.js');
-const { closeDatabase } = await import('../src/db.js');
-const { DEFAULT_PREFERENCES, APP_DEFAULTS } = await import('../src/defaults.js');
+const { closeDatabase, getPool, sql } = await import('../src/db.js');
+const { DEFAULT_PREFERENCES, APP_DEFAULTS, DEFAULT_ADMIN, PERMISSIONS } = await import(
+  '../src/defaults.js'
+);
 
 let baseUrl = '';
 let server;
+let adminToken = '';
+let adminUserId = null;
+const TEST_PREFIX = `TST-${Date.now().toString(36).toUpperCase()}`;
+const TEST_PASSWORD = 'Prueba1234';
 
-async function api(method, path, { body, raw, headers = {} } = {}) {
+async function api(method, path, { body, raw, headers = {}, token } = {}) {
   const init = { method, headers: { Accept: 'application/json', ...headers } };
+  // Por defecto las pruebas usan la sesión de la cuenta administradora de
+  // plataforma; `token: null` fuerza una petición sin autenticar.
+  const effectiveToken = token === undefined ? adminToken : token;
+  if (effectiveToken) init.headers.Authorization = `Bearer ${effectiveToken}`;
   if (raw !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = raw;
@@ -43,13 +53,44 @@ async function api(method, path, { body, raw, headers = {} } = {}) {
   return { status: response.status, headers: response.headers, body: json, text };
 }
 
+function loginAs(username, password) {
+  return api('POST', '/api/auth/login', { body: { username, password }, token: null });
+}
+
+function testCompanyPayload(suffix, extra = {}) {
+  return {
+    name: `Empresa Prueba ${suffix}`,
+    reference: `${TEST_PREFIX}-${suffix}`,
+    address: 'Calle de Prueba 1',
+    country: 'España',
+    region: 'Comunidad de Madrid',
+    city: 'Madrid',
+    website: 'https://empresa-prueba.test',
+    phone: '+34 600 111 222',
+    email: `contacto.${suffix.toLowerCase()}@prueba.test`,
+    taxId: `${TEST_PREFIX}-TAX-${suffix}`,
+    generalInfo: 'Empresa creada por las pruebas de integración.',
+    adminUsername: `adm.${TEST_PREFIX}.${suffix}`.toLowerCase(),
+    adminDisplayName: `Admin ${suffix}`,
+    adminPassword: TEST_PASSWORD,
+    ...extra,
+  };
+}
+
 before(async () => {
   const started = await startServer({ port: 0, host: '127.0.0.1', https: false, silent: true });
   server = started.server;
   baseUrl = started.url;
-  // Primer acceso: crea/verifica el esquema y deja el pool conectado.
-  const bootstrap = await api('GET', '/api/bootstrap');
-  assert.equal(bootstrap.status, 200, 'SQL Server debe estar disponible para ejecutar las pruebas');
+  // Primer acceso: el login inicializa el esquema, siembra accesos y la cuenta
+  // administradora si la base está vacía, y deja el pool conectado.
+  const login = await loginAs(DEFAULT_ADMIN.username, DEFAULT_ADMIN.password);
+  assert.equal(login.status, 200, 'La cuenta administradora inicial debe poder iniciar sesión');
+  adminToken = login.body.token;
+  adminUserId = login.body.user.id;
+
+  const health = await api('GET', '/api/health', { token: null });
+  assert.equal(health.status, 200, 'SQL Server debe estar disponible para ejecutar las pruebas');
+  assert.equal(health.body.database.connected, true);
 
   // Las pruebas parten siempre de los valores de fábrica, aunque la base de
   // datos tenga cambios manuales previos.
@@ -61,8 +102,24 @@ before(async () => {
 
 after(async () => {
   if (baseUrl) {
+    // Limpia las empresas y usuarios creados por las pruebas (en cascada:
+    // accesos y sesiones).
+    try {
+      const pool = await getPool();
+      await pool
+        .request()
+        .input('prefix', `${TEST_PREFIX}-%`)
+        .query(`
+          DELETE FROM dbo.users
+          WHERE company_id IN (SELECT id FROM dbo.companies WHERE reference LIKE @prefix);
+          DELETE FROM dbo.companies WHERE reference LIKE @prefix;
+        `);
+    } catch {
+      /* si la BD no está disponible, las pruebas ya habrán fallado antes */
+    }
     await api('PATCH', '/api/preferences', { body: { ...DEFAULT_PREFERENCES } }).catch(() => {});
     await api('POST', '/api/apps/sistema/reset', { body: {} }).catch(() => {});
+    await api('POST', '/api/auth/logout', { body: {} }).catch(() => {});
   }
   if (server) {
     await new Promise((resolve) => server.close(resolve));
@@ -371,5 +428,786 @@ describe('Aplicaciones', () => {
 
     const fetched = (await api('GET', '/api/apps/sistema')).body;
     for (const [key, value] of Object.entries(APP_DEFAULTS)) assert.equal(fetched[key], value);
+  });
+});
+
+
+describe('Autenticación y sesión', () => {
+  it('protege la API: sin token responde 401 UNAUTHENTICATED', async () => {
+    for (const [method, path] of [
+      ['GET', '/api/bootstrap'],
+      ['GET', '/api/preferences'],
+      ['GET', '/api/apps'],
+      ['GET', '/api/users'],
+      ['GET', '/api/companies'],
+      ['GET', '/api/permissions'],
+      ['GET', '/api/auth/me'],
+    ]) {
+      const res = await api(method, path, { token: null });
+      assert.equal(res.status, 401, `${method} ${path}`);
+      assert.equal(res.body.error.code, 'UNAUTHENTICATED');
+    }
+    const patch = await api('PATCH', '/api/preferences', { token: null, body: { appearance: 'dark' } });
+    assert.equal(patch.status, 401);
+  });
+
+  it('rechaza credenciales incorrectas con 401 INVALID_CREDENTIALS', async () => {
+    const wrong = await loginAs(DEFAULT_ADMIN.username, 'ClaveIncorrecta99');
+    assert.equal(wrong.status, 401);
+    assert.equal(wrong.body.error.code, 'INVALID_CREDENTIALS');
+    assert.equal(wrong.body.error.message, 'Usuario o clave incorrectos.');
+
+    const unknown = await loginAs('no.existe', 'ClaveIncorrecta99');
+    assert.equal(unknown.status, 401);
+    assert.equal(unknown.body.error.code, 'INVALID_CREDENTIALS');
+  });
+
+  it('valida el cuerpo del login', async () => {
+    const missing = await api('POST', '/api/auth/login', { token: null, body: { username: 'admin' } });
+    assert.equal(missing.status, 422);
+    assert.equal(missing.body.error.code, 'VALIDATION_ERROR');
+  });
+
+  it('inicia sesión con la cuenta administradora de plataforma', async () => {
+    const { status, body } = await loginAs(DEFAULT_ADMIN.username, DEFAULT_ADMIN.password);
+    assert.equal(status, 200);
+    assert.ok(body.token && body.token.length >= 32);
+    assert.ok(body.expiresAt);
+    assert.equal(body.user.username, DEFAULT_ADMIN.username);
+    assert.equal(body.user.isAdmin, true);
+    assert.equal(body.user.isPlatformAdmin, true);
+    assert.equal(body.user.companyId, null);
+    assert.deepEqual([...body.user.permissions].sort(), PERMISSIONS.map((p) => p.id).sort());
+  });
+
+  it('GET /api/auth/session informa de la sesión sin exponer datos si falta el token', async () => {
+    const anon = await api('GET', '/api/auth/session', { token: null });
+    assert.equal(anon.status, 200);
+    assert.equal(anon.body.authenticated, false);
+
+    const current = await api('GET', '/api/auth/session');
+    assert.equal(current.status, 200);
+    assert.equal(current.body.authenticated, true);
+    assert.equal(current.body.user.username, DEFAULT_ADMIN.username);
+    assert.ok(current.body.session.expiresAt);
+
+    const invalid = await api('GET', '/api/auth/session', { token: 'token-inventado' });
+    assert.equal(invalid.status, 200);
+    assert.equal(invalid.body.authenticated, false);
+  });
+
+  it('GET /api/auth/me devuelve el usuario y el catálogo de accesos de la base de datos', async () => {
+    const { status, body } = await api('GET', '/api/auth/me');
+    assert.equal(status, 200);
+    assert.equal(body.user.username, DEFAULT_ADMIN.username);
+    assert.ok(Array.isArray(body.permissions));
+    assert.ok(body.permissions.length >= 4);
+    const access = body.permissions.find((permission) => permission.id === 'sistema.access');
+    assert.ok(access);
+    assert.equal(typeof access.label, 'string');
+    assert.equal(typeof access.group, 'string');
+    assert.equal(access.active, true);
+  });
+
+  it('el catálogo de accesos está persistido en dbo.permissions', async () => {
+    const pool = await getPool();
+    const result = await pool
+      .request()
+      .input('id', sql.NVarChar(64), 'sistema.users')
+      .query('SELECT * FROM dbo.permissions WHERE id = @id;');
+    assert.equal(result.recordset.length, 1);
+    assert.ok(result.recordset[0].label.length > 0);
+    assert.equal(Boolean(result.recordset[0].active), true);
+
+    const count = await pool.request().query('SELECT COUNT(*) AS total FROM dbo.permissions;');
+    assert.ok(Number(count.recordset[0].total) >= PERMISSIONS.length);
+
+    const listed = await api('GET', '/api/permissions');
+    assert.equal(listed.status, 200);
+    assert.ok(listed.body.permissions.some((permission) => permission.id === 'sistema.access'));
+  });
+
+  it('el bootstrap autenticado incluye usuario, permisos y aplicaciones permitidas', async () => {
+    const { status, body } = await api('GET', '/api/bootstrap');
+    assert.equal(status, 200);
+    assert.equal(body.user.username, DEFAULT_ADMIN.username);
+    assert.equal(body.user.isPlatformAdmin, true);
+    assert.ok(Array.isArray(body.permissions));
+    assert.ok(body.permissions.some((permission) => permission.id === 'sistema.preferences'));
+    assert.ok(body.apps.some((app) => app.id === 'sistema'));
+    assert.equal(body.appPermissions.sistema, 'sistema.access');
+    assert.ok(body.session.expiresAt);
+  });
+
+  it('cerrar sesión revoca el token', async () => {
+    const login = await loginAs(DEFAULT_ADMIN.username, DEFAULT_ADMIN.password);
+    assert.equal(login.status, 200);
+    const token = login.body.token;
+
+    const before = await api('GET', '/api/auth/me', { token });
+    assert.equal(before.status, 200);
+
+    const logout = await api('POST', '/api/auth/logout', { token, body: {} });
+    assert.equal(logout.status, 200);
+    assert.equal(logout.body.ok, true);
+
+    const after = await api('GET', '/api/auth/me', { token });
+    assert.equal(after.status, 401);
+    assert.equal(after.body.error.code, 'SESSION_EXPIRED');
+  });
+
+  it('protege a la cuenta administradora de plataforma contra autodesactivación o autodegradación', async () => {
+    const deactivate = await api('PATCH', `/api/users/${adminUserId}`, { body: { active: false } });
+    assert.equal(deactivate.status, 422);
+    assert.equal(deactivate.body.error.message, 'No puedes desactivar tu propia cuenta.');
+
+    const demote = await api('PATCH', `/api/users/${adminUserId}`, { body: { isAdmin: false } });
+    assert.equal(demote.status, 422);
+    assert.match(demote.body.error.message, /No puedes quitarte a ti mismo el rol de administrador/);
+
+    const password = await api('PATCH', `/api/users/${adminUserId}`, { body: { password: 'OtraClave123' } });
+    assert.equal(password.status, 422);
+    assert.match(password.body.error.message, /Cambiar clave/);
+
+    const remove = await api('DELETE', `/api/users/${adminUserId}`);
+    assert.equal(remove.status, 422);
+    assert.equal(remove.body.error.message, 'No puedes eliminar tu propia cuenta.');
+  });
+});
+
+describe('Empresas y usuarios (plataforma multiempresa)', () => {
+  const state = {};
+
+  it('valida los datos obligatorios y el formato del registro de empresa', async () => {
+    const noName = await api('POST', '/api/companies', {
+      body: testCompanyPayload('VAL', { name: '   ' }),
+    });
+    assert.equal(noName.status, 422);
+    assert.equal(noName.body.error.message, 'El nombre de la empresa es un campo obligatorio.');
+
+    const badReference = await api('POST', '/api/companies', {
+      body: testCompanyPayload('VAL', { reference: 'A' }),
+    });
+    assert.equal(badReference.status, 422);
+    assert.match(badReference.body.error.message, /referencia/i);
+
+    const badEmail = await api('POST', '/api/companies', {
+      body: testCompanyPayload('VAL', { email: 'no-es-un-correo' }),
+    });
+    assert.equal(badEmail.status, 422);
+    assert.match(badEmail.body.error.message, /correo electrónico/i);
+
+    const badPhone = await api('POST', '/api/companies', {
+      body: testCompanyPayload('VAL', { phone: 'llámame' }),
+    });
+    assert.equal(badPhone.status, 422);
+    assert.match(badPhone.body.error.message, /teléfono/i);
+
+    const badWebsite = await api('POST', '/api/companies', {
+      body: testCompanyPayload('VAL', { website: 'no es una web' }),
+    });
+    assert.equal(badWebsite.status, 422);
+    assert.match(badWebsite.body.error.message, /dirección web/i);
+
+    const badWebsiteScheme = await api('POST', '/api/companies', {
+      body: testCompanyPayload('VAL', { website: 'javascript:alert(1)' }),
+    });
+    assert.equal(badWebsiteScheme.status, 422);
+    assert.match(badWebsiteScheme.body.error.message, /http o https/i);
+
+    const noTaxId = await api('POST', '/api/companies', {
+      body: testCompanyPayload('VAL', { taxId: '' }),
+    });
+    assert.equal(noTaxId.status, 422);
+    assert.match(noTaxId.body.error.message, /identificación fiscal/i);
+
+    const noAdmin = await api('POST', '/api/companies', {
+      body: testCompanyPayload('VAL', { adminUsername: '' }),
+    });
+    assert.equal(noAdmin.status, 422);
+    assert.equal(noAdmin.body.error.message, 'El usuario administrador es obligatorio.');
+
+    const weakPassword = await api('POST', '/api/companies', {
+      body: testCompanyPayload('VAL', { adminPassword: 'corta' }),
+    });
+    assert.equal(weakPassword.status, 422);
+    assert.match(weakPassword.body.error.message, /clave/i);
+
+    const unknown = await api('POST', '/api/companies', {
+      body: testCompanyPayload('VAL', { extra: 'no permitido' }),
+    });
+    assert.equal(unknown.status, 422);
+    assert.match(unknown.body.error.message, /Campo desconocido/);
+
+    const listed = await api('GET', '/api/companies');
+    assert.equal(listed.body.companies.some((company) => company.reference === `${TEST_PREFIX}-VAL`), false);
+  });
+
+  it('registra una empresa y genera su administrador con todos los accesos del catálogo', async () => {
+    const payload = testCompanyPayload('A', {
+      reference: `${TEST_PREFIX}-A`.toLowerCase(),
+      taxId: `${TEST_PREFIX}-TAX-A`.toLowerCase(),
+      email: 'CONTACTO.A@PRUEBA.TEST',
+      website: 'empresa-a.ej',
+    });
+    const { status, body } = await api('POST', '/api/companies', { body: payload });
+    assert.equal(status, 201);
+    assert.ok(body.company.id > 0);
+    assert.equal(body.company.name, 'Empresa Prueba A');
+    assert.equal(body.company.reference, `${TEST_PREFIX}-A`, 'La referencia se normaliza en mayúsculas');
+    assert.equal(body.company.taxId, `${TEST_PREFIX}-TAX-A`, 'La identificación fiscal se normaliza en mayúsculas');
+    assert.equal(body.company.email, 'contacto.a@prueba.test', 'El correo se normaliza en minúsculas');
+    assert.equal(body.company.address, 'Calle de Prueba 1');
+    assert.equal(body.company.country, 'España');
+    assert.equal(body.company.region, 'Comunidad de Madrid');
+    assert.equal(body.company.city, 'Madrid');
+    assert.equal(body.company.website, 'https://empresa-a.ej/', 'La dirección web se normaliza con https');
+    assert.equal(body.company.phone, '+34 600 111 222');
+    assert.equal(body.company.generalInfo, 'Empresa creada por las pruebas de integración.');
+    assert.equal(body.company.active, true);
+    assert.equal(body.company.userCount, 1);
+    assert.equal(body.company.adminCount, 1);
+
+    const admin = body.admin;
+    assert.equal(admin.username, payload.adminUsername);
+    assert.equal(admin.displayName, payload.adminDisplayName);
+    assert.equal(admin.isAdmin, true);
+    assert.equal(admin.active, true);
+    assert.equal(admin.isPlatformAdmin, false);
+    assert.equal(admin.companyId, body.company.id);
+    assert.equal(admin.companyName, 'Empresa Prueba A');
+    assert.equal(admin.companyReference, `${TEST_PREFIX}-A`);
+    assert.equal(admin.email, '');
+    assert.equal(admin.phone, '');
+
+    const catalog = (await api('GET', '/api/permissions')).body.permissions.map((p) => p.id);
+    assert.deepEqual([...admin.permissions].sort(), [...catalog].sort());
+
+    const pool = await getPool();
+    const rows = await pool
+      .request()
+      .input('id', sql.Int, admin.id)
+      .query('SELECT permission FROM dbo.user_permissions WHERE user_id = @id;');
+    assert.deepEqual(rows.recordset.map((row) => row.permission).sort(), [...catalog].sort());
+
+    state.companyA = body.company;
+    state.adminA = admin;
+  });
+
+  it('registra una segunda empresa con los campos opcionales vacíos', async () => {
+    const { status, body } = await api('POST', '/api/companies', {
+      body: {
+        name: 'Empresa Prueba B',
+        reference: `${TEST_PREFIX}-B`,
+        taxId: `${TEST_PREFIX}-TAX-B`,
+        adminUsername: `adm.${TEST_PREFIX}.b`.toLowerCase(),
+        adminPassword: TEST_PASSWORD,
+      },
+    });
+    assert.equal(status, 201);
+    assert.equal(body.company.reference, `${TEST_PREFIX}-B`);
+    assert.equal(body.company.address, '');
+    assert.equal(body.company.country, '');
+    assert.equal(body.company.region, '');
+    assert.equal(body.company.city, '');
+    assert.equal(body.company.website, '');
+    assert.equal(body.company.phone, '');
+    assert.equal(body.company.email, '');
+    assert.equal(body.company.generalInfo, '');
+    assert.equal(body.admin.isAdmin, true);
+    assert.equal(body.admin.companyId, body.company.id);
+    state.companyB = body.company;
+    state.adminB = body.admin;
+  });
+
+  it('rechaza referencias, identificaciones fiscales y usuarios administradores duplicados', async () => {
+    const before = (await api('GET', '/api/companies')).body.companies.length;
+
+    const dupRef = await api('POST', '/api/companies', {
+      body: testCompanyPayload('DUP', {
+        reference: `${TEST_PREFIX}-A`,
+        taxId: `${TEST_PREFIX}-TAX-DUP1`,
+        adminUsername: `adm.${TEST_PREFIX}.dup1`.toLowerCase(),
+      }),
+    });
+    assert.equal(dupRef.status, 409);
+    assert.equal(dupRef.body.error.code, 'COMPANY_REFERENCE_TAKEN');
+
+    const dupTax = await api('POST', '/api/companies', {
+      body: testCompanyPayload('DUP', {
+        reference: `${TEST_PREFIX}-DUP2`,
+        taxId: `${TEST_PREFIX}-TAX-A`,
+        adminUsername: `adm.${TEST_PREFIX}.dup2`.toLowerCase(),
+      }),
+    });
+    assert.equal(dupTax.status, 409);
+    assert.equal(dupTax.body.error.code, 'COMPANY_TAX_ID_TAKEN');
+
+    const dupUser = await api('POST', '/api/companies', {
+      body: testCompanyPayload('DUP', {
+        reference: `${TEST_PREFIX}-DUP3`,
+        taxId: `${TEST_PREFIX}-TAX-DUP3`,
+        adminUsername: state.adminA.username,
+      }),
+    });
+    assert.equal(dupUser.status, 409);
+    assert.equal(dupUser.body.error.code, 'USERNAME_TAKEN');
+
+    const afterCount = (await api('GET', '/api/companies')).body.companies.length;
+    assert.equal(afterCount, before, 'Si falla la creación del administrador no debe quedar una empresa huérfana');
+  });
+
+  it('el listado de empresas incluye los datos y el recuento de usuarios', async () => {
+    const { status, body } = await api('GET', '/api/companies');
+    assert.equal(status, 200);
+    const companyA = body.companies.find((company) => company.id === state.companyA.id);
+    assert.ok(companyA);
+    assert.equal(companyA.name, 'Empresa Prueba A');
+    assert.equal(companyA.taxId, `${TEST_PREFIX}-TAX-A`);
+    assert.equal(companyA.region, 'Comunidad de Madrid');
+    assert.equal(companyA.city, 'Madrid');
+    assert.equal(companyA.website, 'https://empresa-a.ej/');
+    assert.equal(companyA.userCount, 1);
+    assert.equal(companyA.adminCount, 1);
+    assert.ok(Array.isArray(body.permissions));
+    assert.equal(body.permissions[0].id, 'sistema.access');
+  });
+
+  it('el administrador de empresa inicia sesión y solo ve los datos de su empresa', async () => {
+    const login = await loginAs(state.adminA.username, TEST_PASSWORD);
+    assert.equal(login.status, 200);
+    assert.equal(login.body.user.companyId, state.companyA.id);
+    assert.equal(login.body.user.companyName, 'Empresa Prueba A');
+    assert.equal(login.body.user.isPlatformAdmin, false);
+    assert.equal(login.body.user.isAdmin, true);
+    state.adminAToken = login.body.token;
+
+    const users = await api('GET', '/api/users', { token: state.adminAToken });
+    assert.equal(users.status, 200);
+    assert.deepEqual(
+      users.body.users.map((user) => user.id),
+      [state.adminA.id],
+    );
+    assert.deepEqual(users.body.companies, []);
+    assert.ok(users.body.permissions.length >= PERMISSIONS.length);
+
+    const bootstrap = await api('GET', '/api/bootstrap', { token: state.adminAToken });
+    assert.equal(bootstrap.status, 200);
+    assert.equal(bootstrap.body.user.companyId, state.companyA.id);
+    assert.ok(bootstrap.body.apps.some((app) => app.id === 'sistema'));
+  });
+
+  it('solo la administración de plataforma puede gestionar empresas', async () => {
+    const list = await api('GET', '/api/companies', { token: state.adminAToken });
+    assert.equal(list.status, 403);
+    assert.equal(list.body.error.code, 'FORBIDDEN');
+
+    const create = await api('POST', '/api/companies', {
+      token: state.adminAToken,
+      body: testCompanyPayload('C', {
+        adminUsername: `adm.${TEST_PREFIX}.c`.toLowerCase(),
+      }),
+    });
+    assert.equal(create.status, 403);
+    assert.equal(create.body.error.code, 'FORBIDDEN');
+  });
+
+  it('el administrador de empresa crea usuarios dentro de su empresa con accesos asignables', async () => {
+    const badUserEmail = await api('POST', '/api/users', {
+      token: state.adminAToken,
+      body: {
+        username: `usr.${TEST_PREFIX}.bad1`.toLowerCase(),
+        displayName: 'Correo inválido',
+        email: 'no-es-un-correo',
+        password: TEST_PASSWORD,
+      },
+    });
+    assert.equal(badUserEmail.status, 422);
+    assert.match(badUserEmail.body.error.message, /correo electrónico/i);
+
+    const badUserPhone = await api('POST', '/api/users', {
+      token: state.adminAToken,
+      body: {
+        username: `usr.${TEST_PREFIX}.bad2`.toLowerCase(),
+        displayName: 'Teléfono inválido',
+        phone: 'llámame',
+        password: TEST_PASSWORD,
+      },
+    });
+    assert.equal(badUserPhone.status, 422);
+    assert.match(badUserPhone.body.error.message, /teléfono/i);
+
+    const payload = {
+      username: `usr.${TEST_PREFIX}.a1`.toLowerCase(),
+      displayName: 'Usuario A Uno',
+      email: 'USUARIO.A1@PRUEBA.TEST',
+      phone: '+34 610 000 111',
+      password: TEST_PASSWORD,
+      permissions: ['sistema.apps'],
+    };
+    const { status, body } = await api('POST', '/api/users', {
+      token: state.adminAToken,
+      body: { ...payload, companyId: state.companyB.id },
+    });
+    assert.equal(status, 201);
+    assert.equal(body.username, payload.username);
+    assert.equal(body.companyId, state.companyA.id, 'El administrador de empresa no puede asignar otra empresa');
+    assert.equal(body.isAdmin, false);
+    assert.equal(body.active, true);
+    assert.equal(body.email, 'usuario.a1@prueba.test', 'El correo del usuario se normaliza en minúsculas');
+    assert.equal(body.phone, '+34 610 000 111');
+    assert.deepEqual(body.permissions, ['sistema.access', 'sistema.apps']);
+    state.userA1 = body;
+
+    const tooMany = await api('POST', '/api/users', {
+      token: state.adminAToken,
+      body: {
+        username: `usr.${TEST_PREFIX}.a2`.toLowerCase(),
+        displayName: 'Usuario A Dos',
+        password: TEST_PASSWORD,
+        permissions: ['sistema.users'],
+        companyId: state.companyA.id,
+      },
+    });
+    assert.equal(tooMany.status, 201);
+    assert.deepEqual(tooMany.body.permissions, ['sistema.access', 'sistema.users']);
+    state.userA2 = tooMany.body;
+
+    const adminByAdmin = await api('POST', '/api/users', {
+      token: state.adminAToken,
+      body: {
+        username: `adm.${TEST_PREFIX}.a2`.toLowerCase(),
+        displayName: 'Administrador A Dos',
+        password: TEST_PASSWORD,
+        isAdmin: true,
+      },
+    });
+    assert.equal(adminByAdmin.status, 201);
+    assert.equal(adminByAdmin.body.isAdmin, true);
+    assert.equal(adminByAdmin.body.companyId, state.companyA.id);
+    assert.deepEqual([...adminByAdmin.body.permissions].sort(), [...(await api('GET', '/api/permissions', { token: state.adminAToken })).body.permissions.map((p) => p.id)].sort());
+    state.adminA2 = adminByAdmin.body;
+
+    const missingCompany = await api('POST', '/api/users', {
+      token: adminToken,
+      body: {
+        username: `usr.${TEST_PREFIX}.x`.toLowerCase(),
+        displayName: 'Sin empresa',
+        password: TEST_PASSWORD,
+        permissions: ['sistema.access'],
+      },
+    });
+    assert.equal(missingCompany.status, 422);
+    assert.match(missingCompany.body.error.message, /empresa/i);
+
+    const unknownCompany = await api('POST', '/api/users', {
+      token: adminToken,
+      body: {
+        username: `usr.${TEST_PREFIX}.y`.toLowerCase(),
+        displayName: 'Empresa inexistente',
+        password: TEST_PASSWORD,
+        permissions: ['sistema.access'],
+        companyId: 99999999,
+      },
+    });
+    assert.equal(unknownCompany.status, 422);
+    assert.match(unknownCompany.body.error.message, /empresa seleccionada no existe/i);
+  });
+
+  it('la administración de plataforma crea usuarios eligiendo empresa', async () => {
+    const { status, body } = await api('POST', '/api/users', {
+      body: {
+        username: `usr.${TEST_PREFIX}.b1`.toLowerCase(),
+        displayName: 'Usuario B Uno',
+        email: 'usuario.b1@prueba.test',
+        phone: '+34 620 000 222',
+        password: TEST_PASSWORD,
+        companyId: state.companyB.id,
+        permissions: ['sistema.access', 'sistema.preferences'],
+      },
+    });
+    assert.equal(status, 201);
+    assert.equal(body.companyId, state.companyB.id);
+    assert.equal(body.companyName, 'Empresa Prueba B');
+    assert.equal(body.isAdmin, false);
+    assert.equal(body.email, 'usuario.b1@prueba.test');
+    assert.equal(body.phone, '+34 620 000 222');
+    state.userB1 = body;
+
+    const allUsers = await api('GET', '/api/users');
+    assert.equal(allUsers.status, 200);
+    const ids = allUsers.body.users.map((user) => user.id);
+    for (const expected of [state.adminA.id, state.adminA2.id, state.adminB.id, state.userA1.id, state.userB1.id]) {
+      assert.ok(ids.includes(expected), `El listado global debe incluir el usuario ${expected}`);
+    }
+    assert.ok(allUsers.body.companies.some((company) => company.id === state.companyA.id));
+  });
+
+  it('aísla las empresas: un administrador no puede ver ni tocar usuarios de otra empresa', async () => {
+    const patch = await api('PATCH', `/api/users/${state.userB1.id}`, {
+      token: state.adminAToken,
+      body: { displayName: 'Secuestrado' },
+    });
+    assert.equal(patch.status, 403);
+    assert.equal(patch.body.error.code, 'FORBIDDEN');
+
+    const remove = await api('DELETE', `/api/users/${state.userB1.id}`, { token: state.adminAToken });
+    assert.equal(remove.status, 403);
+    assert.equal(remove.body.error.code, 'FORBIDDEN');
+
+    const untouched = (await api('GET', '/api/users')).body.users.find((user) => user.id === state.userB1.id);
+    assert.equal(untouched.displayName, 'Usuario B Uno');
+  });
+
+  it('un usuario estándar solo puede usar lo que tiene permitido', async () => {
+    const login = await loginAs(state.userB1.username, TEST_PASSWORD);
+    assert.equal(login.status, 200);
+    assert.equal(login.body.user.isAdmin, false);
+    const token = login.body.token;
+    state.userB1Token = token;
+
+    const bootstrap = await api('GET', '/api/bootstrap', { token });
+    assert.equal(bootstrap.status, 200);
+    assert.ok(bootstrap.body.apps.some((app) => app.id === 'sistema'));
+
+    const prefs = await api('PATCH', '/api/preferences', { token, body: { appearance: 'dark' } });
+    assert.equal(prefs.status, 200, 'Tiene el acceso sistema.preferences');
+
+    const apps = await api('PATCH', '/api/apps/sistema', { token, body: { notifications: false } });
+    assert.equal(apps.status, 403, 'No tiene el acceso sistema.apps');
+
+    const users = await api('GET', '/api/users', { token });
+    assert.equal(users.status, 403);
+    assert.equal(users.body.error.code, 'FORBIDDEN');
+
+    const companies = await api('GET', '/api/companies', { token });
+    assert.equal(companies.status, 403, 'Tampoco puede gestionar empresas');
+
+    const reset = await api('POST', '/api/apps/sistema/reset', { token: adminToken, body: {} });
+    assert.equal(reset.status, 200);
+  });
+
+  it('un gestor de usuarios no administrador no puede crear administradores ni conceder accesos que no tiene', async () => {
+    const login = await loginAs(state.userA2.username, TEST_PASSWORD);
+    assert.equal(login.status, 200);
+    const token = login.body.token;
+
+    const createAdmin = await api('POST', '/api/users', {
+      token,
+      body: {
+        username: `adm.${TEST_PREFIX}.x`.toLowerCase(),
+        displayName: 'No permitido',
+        password: TEST_PASSWORD,
+        isAdmin: true,
+      },
+    });
+    assert.equal(createAdmin.status, 403);
+    assert.equal(createAdmin.body.error.code, 'FORBIDDEN');
+
+    const extraPermission = await api('POST', '/api/users', {
+      token,
+      body: {
+        username: `usr.${TEST_PREFIX}.x`.toLowerCase(),
+        displayName: 'No permitido',
+        password: TEST_PASSWORD,
+        permissions: ['sistema.preferences'],
+      },
+    });
+    assert.equal(extraPermission.status, 403);
+    assert.equal(extraPermission.body.error.code, 'FORBIDDEN');
+
+    const allowed = await api('POST', '/api/users', {
+      token,
+      body: {
+        username: `usr.${TEST_PREFIX}.a3`.toLowerCase(),
+        displayName: 'Usuario A Tres',
+        password: TEST_PASSWORD,
+        permissions: ['sistema.access'],
+      },
+    });
+    assert.equal(allowed.status, 201);
+    assert.equal(allowed.body.companyId, state.companyA.id);
+    state.userA3 = allowed.body;
+
+    const selfEdit = await api('PATCH', `/api/users/${state.userA2.id}`, {
+      token,
+      body: { displayName: 'Yo mismo' },
+    });
+    assert.equal(selfEdit.status, 403);
+    assert.match(selfEdit.body.error.message, /tu propia cuenta/i);
+  });
+
+  it('actualizar accesos, desactivar y reactivar una cuenta aplica los cambios y revoca sesiones', async () => {
+    const loginA1 = await loginAs(state.userA1.username, TEST_PASSWORD);
+    assert.equal(loginA1.status, 200);
+    const tokenA1 = loginA1.body.token;
+
+    const updated = await api('PATCH', `/api/users/${state.userA1.id}`, {
+      token: state.adminAToken,
+      body: {
+        displayName: 'Usuario A Uno (editado)',
+        email: 'Nuevo.A1@Prueba.Test',
+        phone: '+34 610 999 888',
+        permissions: ['sistema.users'],
+      },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.displayName, 'Usuario A Uno (editado)');
+    assert.equal(updated.body.email, 'nuevo.a1@prueba.test');
+    assert.equal(updated.body.phone, '+34 610 999 888');
+    assert.deepEqual(updated.body.permissions, ['sistema.access', 'sistema.users']);
+
+    // La sesión abierta sigue siendo válida y ve los accesos nuevos al instante.
+    const me = await api('GET', '/api/auth/me', { token: tokenA1 });
+    assert.equal(me.status, 200);
+    assert.equal(me.body.user.email, 'nuevo.a1@prueba.test');
+    assert.equal(me.body.user.phone, '+34 610 999 888');
+    assert.deepEqual(me.body.user.permissions, ['sistema.access', 'sistema.users']);
+
+    const off = await api('PATCH', `/api/users/${state.userA1.id}`, {
+      token: state.adminAToken,
+      body: { active: false },
+    });
+    assert.equal(off.status, 200);
+    assert.equal(off.body.active, false);
+
+    const revoked = await api('GET', '/api/auth/me', { token: tokenA1 });
+    assert.equal(revoked.status, 401);
+    assert.equal(revoked.body.error.code, 'SESSION_EXPIRED');
+
+    const disabledLogin = await loginAs(state.userA1.username, TEST_PASSWORD);
+    assert.equal(disabledLogin.status, 403);
+    assert.equal(disabledLogin.body.error.code, 'USER_DISABLED');
+
+    const on = await api('PATCH', `/api/users/${state.userA1.id}`, {
+      token: state.adminAToken,
+      body: { active: true },
+    });
+    assert.equal(on.status, 200);
+    assert.equal(on.body.active, true);
+
+    const enabledLogin = await loginAs(state.userA1.username, TEST_PASSWORD);
+    assert.equal(enabledLogin.status, 200);
+    state.userA1Token = enabledLogin.body.token;
+  });
+
+  it('cambiar la clave propia exige la actual, invalida las demás sesiones y permite entrar con la nueva', async () => {
+    const login1 = await loginAs(state.userB1.username, TEST_PASSWORD);
+    const login2 = await loginAs(state.userB1.username, TEST_PASSWORD);
+    assert.equal(login1.status, 200);
+    assert.equal(login2.status, 200);
+    const token1 = login1.body.token;
+    const token2 = login2.body.token;
+
+    const wrong = await api('POST', '/api/auth/password', {
+      token: token1,
+      body: { currentPassword: 'Incorrecta123', newPassword: 'NuevaClave456' },
+    });
+    assert.equal(wrong.status, 422);
+    assert.equal(wrong.body.error.message, 'La clave actual no es correcta.');
+
+    const weak = await api('POST', '/api/auth/password', {
+      token: token1,
+      body: { currentPassword: TEST_PASSWORD, newPassword: 'corta' },
+    });
+    assert.equal(weak.status, 422);
+    assert.match(weak.body.error.message, /clave/i);
+
+    const changed = await api('POST', '/api/auth/password', {
+      token: token1,
+      body: { currentPassword: TEST_PASSWORD, newPassword: 'NuevaClave456' },
+    });
+    assert.equal(changed.status, 200);
+    assert.equal(changed.body.ok, true);
+
+    const kept = await api('GET', '/api/auth/me', { token: token1 });
+    assert.equal(kept.status, 200, 'La sesión desde la que se cambia la clave sigue activa');
+    const other = await api('GET', '/api/auth/me', { token: token2 });
+    assert.equal(other.status, 401, 'Las demás sesiones de la cuenta se cierran');
+
+    const oldPassword = await loginAs(state.userB1.username, TEST_PASSWORD);
+    assert.equal(oldPassword.status, 401);
+    const newPassword = await loginAs(state.userB1.username, 'NuevaClave456');
+    assert.equal(newPassword.status, 200);
+    state.userB1Password = 'NuevaClave456';
+  });
+
+  it('protege al último administrador activo de cada empresa', async () => {
+    // adminA2 intenta quitarse su propio rol: no puede editar su propia cuenta.
+    const loginA2 = await loginAs(state.adminA2.username, TEST_PASSWORD);
+    assert.equal(loginA2.status, 200);
+    const tokenA2 = loginA2.body.token;
+    state.adminA2Token = tokenA2;
+
+    const selfDemote = await api('PATCH', `/api/users/${state.adminA2.id}`, {
+      token: tokenA2,
+      body: { isAdmin: false },
+    });
+    assert.equal(selfDemote.status, 403);
+    assert.match(selfDemote.body.error.message, /tu propia cuenta/i);
+    assert.match(selfDemote.body.error.message, /Cambia tu clave desde tu cuenta/);
+
+    // El administrador A2 degrada al administrador A original.
+    const demoteA = await api('PATCH', `/api/users/${state.adminA.id}`, {
+      token: tokenA2,
+      body: { isAdmin: false },
+    });
+    assert.equal(demoteA.status, 200);
+    assert.equal(demoteA.body.isAdmin, false);
+    assert.deepEqual(demoteA.body.permissions, [], 'Al retirar el rol sin indicar accesos, queda sin accesos');
+
+    // Ahora A2 es la última persona administradora activa de la empresa A:
+    // ni la administración de plataforma puede degradarla o desactivarla.
+    const demoteLast = await api('PATCH', `/api/users/${state.adminA2.id}`, {
+      token: adminToken,
+      body: { isAdmin: false },
+    });
+    assert.equal(demoteLast.status, 422);
+    assert.match(demoteLast.body.error.message, /al menos un administrador activo en la empresa/i);
+
+    const deactivateLast = await api('PATCH', `/api/users/${state.adminA2.id}`, {
+      token: adminToken,
+      body: { active: false },
+    });
+    assert.equal(deactivateLast.status, 422);
+    assert.match(deactivateLast.body.error.message, /al menos un administrador activo en la empresa/i);
+
+    const deleteLast = await api('DELETE', `/api/users/${state.adminA2.id}`, { token: adminToken });
+    assert.equal(deleteLast.status, 422);
+    assert.match(deleteLast.body.error.message, /al menos un administrador activo en la empresa/i);
+
+    // El administrador original perdió sus accesos: las rutas protegidas responden 403.
+    const demotedUsers = await api('GET', '/api/users', { token: state.adminAToken });
+    assert.equal(demotedUsers.status, 403);
+    assert.equal(demotedUsers.body.error.code, 'FORBIDDEN');
+
+    // Un administrador puede volver a conceder el rol y recuperar todos los accesos.
+    const restored = await api('PATCH', `/api/users/${state.adminA.id}`, {
+      token: tokenA2,
+      body: { isAdmin: true },
+    });
+    assert.equal(restored.status, 200);
+    assert.equal(restored.body.isAdmin, true);
+    assert.ok(restored.body.permissions.includes('sistema.users'));
+  });
+
+  it('elimina usuarios y cierra sus sesiones', async () => {
+    const deleted = await api('DELETE', `/api/users/${state.userA3.id}`, { token: state.adminAToken });
+    assert.equal(deleted.status, 200);
+    assert.deepEqual(deleted.body, { ok: true, id: state.userA3.id });
+
+    const again = await api('DELETE', `/api/users/${state.userA3.id}`, { token: state.adminAToken });
+    assert.equal(again.status, 404);
+    assert.equal(again.body.error.code, 'NOT_FOUND');
+
+    const login = await loginAs(state.userA3.username, TEST_PASSWORD);
+    assert.equal(login.status, 401);
+    assert.equal(login.body.error.code, 'INVALID_CREDENTIALS');
+  });
+
+  it('un administrador de empresa no puede eliminarse a sí mismo', async () => {
+    const selfDelete = await api('DELETE', `/api/users/${state.adminA2.id}`, { token: state.adminA2Token });
+    assert.equal(selfDelete.status, 422);
+    assert.equal(selfDelete.body.error.message, 'No puedes eliminar tu propia cuenta.');
   });
 });

@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import sql from 'mssql';
 import { config } from './config.js';
 import { DatabaseUnavailableError } from './errors.js';
+import { ensurePermissions } from './permissions.js';
+import { ensureDefaultAdmin } from './users.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schemaPath = path.join(__dirname, '..', 'sql', 'schema.sql');
@@ -93,6 +95,17 @@ async function initialize() {
     .filter(Boolean);
   for (const batch of batches) {
     await nextPool.request().batch(batch);
+  }
+
+  // 2.b) Catálogo de accesos en base de datos y cuenta administradora inicial
+  // (solo se crea si aún no hay usuarios).
+  const seededPermissions = await ensurePermissions(nextPool);
+  if (seededPermissions > 0 && config.env !== 'test') {
+    console.log(`[db] Sembrados ${seededPermissions} accesos en dbo.permissions.`);
+  }
+  const seededAdmin = await ensureDefaultAdmin(nextPool);
+  if (seededAdmin && config.env !== 'test') {
+    console.log('[db] Creada la cuenta administradora inicial (usuario: admin).');
   }
 
   // 3) Metadatos del motor para mostrarlos en SISTEMA › Acerca de.

@@ -45,6 +45,80 @@
       </div>
     </noscript>
 
+    <!-- Pantalla de acceso: se muestra cuando no hay una sesión iniciada -->
+    <div id="login-screen" class="login-screen" hidden>
+      <div class="login-backdrop" aria-hidden="true"></div>
+      <section class="login-card" role="dialog" aria-modal="true" aria-labelledby="login-title" aria-describedby="login-subtitle">
+        <div class="login-brand">
+          <img class="login-logo" src="/assets/icons/icon-512.png" alt="" width="76" height="76" draggable="false" />
+          <div class="login-brand-copy">
+            <h1 class="login-title" id="login-title">Dinamic OS</h1>
+            <p class="login-subtitle" id="login-subtitle">Inicia sesión para entrar en tu escritorio</p>
+          </div>
+        </div>
+
+        <p class="login-notice" data-login-notice role="status" hidden></p>
+
+        <form class="login-form" data-login-form novalidate>
+          <label class="login-field" for="login-username">
+            <span class="login-label">Usuario</span>
+            <span class="login-input-wrap">
+              <span class="login-input-icon" data-login-user-icon aria-hidden="true"></span>
+              <input
+                class="login-input"
+                id="login-username"
+                name="username"
+                type="text"
+                autocomplete="username"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                maxlength="24"
+                placeholder="Tu nombre de usuario"
+                required
+              />
+            </span>
+          </label>
+
+          <label class="login-field" for="login-password">
+            <span class="login-label">Clave de acceso</span>
+            <span class="login-input-wrap">
+              <span class="login-input-icon" data-login-lock-icon aria-hidden="true"></span>
+              <input
+                class="login-input login-input--password"
+                id="login-password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                maxlength="128"
+                placeholder="Tu clave de acceso"
+                required
+              />
+              <button
+                type="button"
+                class="login-reveal"
+                data-login-reveal
+                aria-label="Mostrar clave"
+                aria-pressed="false"
+                title="Mostrar clave"
+              ></button>
+            </span>
+          </label>
+
+          <p class="login-error" data-login-error role="alert" hidden></p>
+
+          <button type="submit" class="btn btn--primary login-submit" data-login-submit>
+            <span data-login-submit-label>Iniciar sesión</span>
+          </button>
+        </form>
+
+        <p class="login-help">
+          ¿No puedes acceder? Pide a una persona administradora que revise tu cuenta o tus accesos.
+        </p>
+        <p class="login-footer">Dinamic OS · <span data-login-version>Alpha</span></p>
+      </section>
+    </div>
+
     <!-- Pantalla de arranque: se oculta cuando el escritorio está listo -->
     <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
       <div class="boot-card">

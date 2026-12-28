@@ -439,6 +439,13 @@ function createWindow(app, def, launchParams) {
  * la app tiene permitidas varias ventanas.
  */
 function openApp(appId, { forceNew = false, section = null } = {}) {
+  if (!store.canAccessApp(appId)) {
+    showToast('Tu cuenta no tiene acceso a esta aplicación. Pide acceso a una persona administradora.', {
+      title: 'Acceso restringido',
+      kind: 'warning',
+    });
+    return null;
+  }
   const app = store.getApp(appId);
   if (!app) {
     showToast(`La aplicación «${appId}» no está instalada.`, {

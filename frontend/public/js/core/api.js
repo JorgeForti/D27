@@ -7,6 +7,11 @@
  * el que se está cargando la página y el protocolo HTTP/HTTPS). Si ese archivo
  * no estuviera disponible (p. ej. una carga sin red muy antigua), se deriva
  * del host actual usando el puerto 3000 como valor por defecto.
+ *
+ * La sesión viaja como token opaco en `Authorization: Bearer <token>`. El
+ * token se guarda en localStorage para conservar la sesión al recargar; si el
+ * servidor responde 401 a una petición autenticada se avisa al escritorio
+ * (handler registrado con `onUnauthorized`) para volver a la pantalla de acceso.
  */
 
 export class ApiError extends Error {
@@ -27,6 +32,7 @@ export class ApiError extends Error {
 
 const REQUEST_TIMEOUT_MS = 20000;
 const DEFAULT_BACKEND_PORT = 3000;
+const SESSION_KEY = 'dinamic.os.session.v1';
 
 function fallbackApiBase() {
   const { protocol } = window.location;
@@ -44,9 +50,78 @@ export function apiUrl(path) {
   return `${API_BASE}${suffix}`;
 }
 
-async function request(path, { method = 'GET', body, timeout = REQUEST_TIMEOUT_MS } = {}) {
+/* ───────────────────────────── Sesión (token) ───────────────────────────── */
+
+function readStoredSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.token !== 'string' || !parsed.token) return null;
+    return { token: parsed.token, expiresAt: typeof parsed.expiresAt === 'string' ? parsed.expiresAt : null };
+  } catch {
+    return null;
+  }
+}
+
+let session = readStoredSession();
+let unauthorizedHandler = null;
+
+function persistSession() {
+  try {
+    if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch {
+    /* almacenamiento bloqueado: la sesión dura lo que la pestaña */
+  }
+}
+
+export function getSessionToken() {
+  return session?.token || null;
+}
+
+export function getSessionInfo() {
+  return session ? { ...session } : null;
+}
+
+/** Guarda el token de sesión devuelto por /api/auth/login. */
+export function setSession(next) {
+  session = next?.token ? { token: next.token, expiresAt: next.expiresAt || null } : null;
+  persistSession();
+}
+
+/** Olvida la sesión local (tras cerrar sesión o si el servidor la rechaza). */
+export function clearSession() {
+  session = null;
+  persistSession();
+}
+
+/**
+ * Registra la función que se ejecuta cuando una petición autenticada recibe
+ * 401 (sesión caducada, revocada o cuenta desactivada).
+ */
+export function onUnauthorized(handler) {
+  unauthorizedHandler = typeof handler === 'function' ? handler : null;
+}
+
+function notifyUnauthorized(info) {
+  if (!unauthorizedHandler) return;
+  const handler = unauthorizedHandler;
+  setTimeout(() => {
+    try {
+      handler(info);
+    } catch (error) {
+      console.error('[api] Error en el handler de sesión caducada:', error);
+    }
+  }, 0);
+}
+
+/* ───────────────────────────── Peticiones ───────────────────────────── */
+
+async function request(path, { method = 'GET', body, timeout = REQUEST_TIMEOUT_MS, auth = true } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
+  const token = auth ? getSessionToken() : null;
 
   let response;
   try {
@@ -55,6 +130,7 @@ async function request(path, { method = 'GET', body, timeout = REQUEST_TIMEOUT_M
       headers: {
         Accept: 'application/json',
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
       cache: 'no-store',
@@ -85,18 +161,32 @@ async function request(path, { method = 'GET', body, timeout = REQUEST_TIMEOUT_M
 
   if (!response.ok) {
     const info = payload?.error;
-    throw new ApiError(info?.message || `El servidor respondió con un error (${response.status}).`, {
+    const error = new ApiError(info?.message || `El servidor respondió con un error (${response.status}).`, {
       status: response.status,
       code: info?.code || 'HTTP_ERROR',
       details: info?.details,
     });
+    // Solo es «sesión perdida» si la petición llevaba token y no es el propio login.
+    if (response.status === 401 && token) {
+      notifyUnauthorized({ code: error.code, message: error.message, path });
+    }
+    throw error;
   }
 
   return payload;
 }
 
 export const api = {
-  health: () => request('/health', { timeout: 6000 }),
+  health: () => request('/health', { timeout: 6000, auth: false }),
+  // Autenticación
+  login: (username, password) =>
+    request('/auth/login', { method: 'POST', body: { username, password }, auth: false }),
+  logout: () => request('/auth/logout', { method: 'POST', body: {} }),
+  session: () => request('/auth/session', { auth: false }),
+  me: () => request('/auth/me'),
+  changePassword: (currentPassword, newPassword) =>
+    request('/auth/password', { method: 'POST', body: { currentPassword, newPassword } }),
+  // Escritorio
   bootstrap: () => request('/bootstrap'),
   getPreferences: () => request('/preferences'),
   updatePreferences: (patch) => request('/preferences', { method: 'PATCH', body: patch }),
@@ -105,4 +195,13 @@ export const api = {
   updateApp: (id, patch) =>
     request(`/apps/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
   resetApp: (id) => request(`/apps/${encodeURIComponent(id)}/reset`, { method: 'POST', body: {} }),
+  // Empresas (administración de plataforma)
+  listCompanies: () => request('/companies'),
+  createCompany: (payload) => request('/companies', { method: 'POST', body: payload }),
+  // Usuarios y accesos
+  listPermissions: () => request('/permissions'),
+  listUsers: () => request('/users'),
+  createUser: (payload) => request('/users', { method: 'POST', body: payload }),
+  updateUser: (id, patch) => request(`/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
+  deleteUser: (id) => request(`/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };

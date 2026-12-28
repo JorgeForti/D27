@@ -82,6 +82,66 @@ BEGIN
 END;
 GO
 
+-- ───────────────────────────── Empresas (plataforma multiempresa) ─────────────────────────────
+-- Cada empresa registrada agrupa a sus usuarios. La cuenta administradora de
+-- plataforma (sin empresa) es la única con company_id NULL.
+IF OBJECT_ID(N'dbo.companies', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.companies (
+        id           INT IDENTITY(1,1) NOT NULL,
+        name         NVARCHAR(160)   NOT NULL,
+        reference    NVARCHAR(40)    NOT NULL,
+        address      NVARCHAR(240)   NOT NULL CONSTRAINT DF_companies_address DEFAULT N'',
+        city         NVARCHAR(80)    NOT NULL CONSTRAINT DF_companies_city DEFAULT N'',
+        region       NVARCHAR(80)    NOT NULL CONSTRAINT DF_companies_region DEFAULT N'',
+        country      NVARCHAR(80)    NOT NULL CONSTRAINT DF_companies_country DEFAULT N'',
+        website      NVARCHAR(240)   NOT NULL CONSTRAINT DF_companies_website DEFAULT N'',
+        phone        NVARCHAR(40)    NOT NULL CONSTRAINT DF_companies_phone DEFAULT N'',
+        email        NVARCHAR(120)   NOT NULL CONSTRAINT DF_companies_email DEFAULT N'',
+        tax_id       NVARCHAR(40)    NOT NULL,
+        general_info NVARCHAR(1000)  NOT NULL CONSTRAINT DF_companies_info DEFAULT N'',
+        active       BIT             NOT NULL CONSTRAINT DF_companies_active DEFAULT 1,
+        created_at   DATETIME2(3)    NOT NULL CONSTRAINT DF_companies_created DEFAULT SYSUTCDATETIME(),
+        updated_at   DATETIME2(3)    NOT NULL CONSTRAINT DF_companies_updated DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_companies PRIMARY KEY CLUSTERED (id),
+        CONSTRAINT UQ_companies_reference UNIQUE (reference),
+        CONSTRAINT UQ_companies_tax_id UNIQUE (tax_id)
+    );
+END;
+GO
+
+-- Migración para bases creadas antes de añadir región y dirección web a empresas.
+IF COL_LENGTH(N'dbo.companies', N'region') IS NULL
+BEGIN
+    ALTER TABLE dbo.companies ADD region NVARCHAR(80) NOT NULL CONSTRAINT DF_companies_region DEFAULT N'';
+END;
+GO
+
+IF COL_LENGTH(N'dbo.companies', N'website') IS NULL
+BEGIN
+    ALTER TABLE dbo.companies ADD website NVARCHAR(240) NOT NULL CONSTRAINT DF_companies_website DEFAULT N'';
+END;
+GO
+
+-- ───────────────────────────── Catálogo de accesos (permisos) ─────────────────────────────
+-- La lista de accesos asignables vive en la base de datos. El backend siembra
+-- los accesos iniciales desde defaults.js y después lee siempre esta tabla.
+IF OBJECT_ID(N'dbo.permissions', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.permissions (
+        id          NVARCHAR(64)    NOT NULL,
+        label       NVARCHAR(120)   NOT NULL,
+        description NVARCHAR(400)   NOT NULL CONSTRAINT DF_permissions_description DEFAULT N'',
+        group_name  NVARCHAR(60)    NOT NULL CONSTRAINT DF_permissions_group DEFAULT N'',
+        sort_order  INT             NOT NULL CONSTRAINT DF_permissions_order DEFAULT 0,
+        active      BIT             NOT NULL CONSTRAINT DF_permissions_active DEFAULT 1,
+        created_at  DATETIME2(3)    NOT NULL CONSTRAINT DF_permissions_created DEFAULT SYSUTCDATETIME(),
+        updated_at  DATETIME2(3)    NOT NULL CONSTRAINT DF_permissions_updated DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_permissions PRIMARY KEY CLUSTERED (id)
+    );
+END;
+GO
+
 -- ───────────────────────────── Usuarios, accesos y sesiones ─────────────────────────────
 -- Las cuentas nunca guardan la clave en claro: solo el hash scrypt (backend/src/security.js).
 -- Los administradores (is_admin = 1) tienen siempre todos los accesos del catálogo;
@@ -92,15 +152,54 @@ BEGIN
         id            INT IDENTITY(1,1) NOT NULL,
         username      NVARCHAR(24)    NOT NULL,
         display_name  NVARCHAR(60)    NOT NULL,
+        email         NVARCHAR(120)   NOT NULL CONSTRAINT DF_users_email DEFAULT N'',
+        phone         NVARCHAR(40)    NOT NULL CONSTRAINT DF_users_phone DEFAULT N'',
         password_hash NVARCHAR(200)   NOT NULL,
+        company_id    INT             NULL,
         is_admin      BIT             NOT NULL CONSTRAINT DF_users_admin DEFAULT 0,
         active        BIT             NOT NULL CONSTRAINT DF_users_active DEFAULT 1,
         last_login_at DATETIME2(3)    NULL,
         created_at    DATETIME2(3)    NOT NULL CONSTRAINT DF_users_created DEFAULT SYSUTCDATETIME(),
         updated_at    DATETIME2(3)    NOT NULL CONSTRAINT DF_users_updated DEFAULT SYSUTCDATETIME(),
         CONSTRAINT PK_users PRIMARY KEY CLUSTERED (id),
-        CONSTRAINT UQ_users_username UNIQUE (username)
+        CONSTRAINT UQ_users_username UNIQUE (username),
+        CONSTRAINT FK_users_company FOREIGN KEY (company_id) REFERENCES dbo.companies(id)
     );
+    CREATE INDEX IX_users_company ON dbo.users (company_id);
+END;
+GO
+
+-- Migración para bases de datos creadas antes de la plataforma multiempresa.
+IF COL_LENGTH(N'dbo.users', N'company_id') IS NULL
+BEGIN
+    ALTER TABLE dbo.users ADD company_id INT NULL;
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_users_company')
+BEGIN
+    ALTER TABLE dbo.users ADD CONSTRAINT FK_users_company FOREIGN KEY (company_id) REFERENCES dbo.companies(id);
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes WHERE name = N'IX_users_company' AND object_id = OBJECT_ID(N'dbo.users')
+)
+BEGIN
+    CREATE INDEX IX_users_company ON dbo.users (company_id);
+END;
+GO
+
+-- Migración para bases creadas antes de añadir correo y teléfono a usuarios.
+IF COL_LENGTH(N'dbo.users', N'email') IS NULL
+BEGIN
+    ALTER TABLE dbo.users ADD email NVARCHAR(120) NOT NULL CONSTRAINT DF_users_email DEFAULT N'';
+END;
+GO
+
+IF COL_LENGTH(N'dbo.users', N'phone') IS NULL
+BEGIN
+    ALTER TABLE dbo.users ADD phone NVARCHAR(40) NOT NULL CONSTRAINT DF_users_phone DEFAULT N'';
 END;
 GO
 

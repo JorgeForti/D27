@@ -11,7 +11,7 @@ import https from 'node:https';
 import express from 'express';
 import { config } from './config.js';
 import { getDbState, getPool } from './db.js';
-import { HttpError } from './errors.js';
+import { HttpError, ValidationError } from './errors.js';
 import {
   getApp,
   getPreferences,
@@ -21,9 +21,44 @@ import {
   updatePreferences,
 } from './repository.js';
 import { ensureCertificates } from './tls.js';
-import { validateAppPatch, validatePreferencesPatch } from './validation.js';
+import {
+  APP_ACCESS_PERMISSIONS,
+  canAccessApp,
+  hasPermission,
+} from './defaults.js';
+import { createCompany, listCompanies } from './companies.js';
+import { listPermissionIds, listPermissions } from './permissions.js';
+import {
+  authenticate,
+  changeOwnPassword,
+  createSession,
+  createUser,
+  deleteUser,
+  getSessionUser,
+  getUser,
+  listUsers,
+  revokeSession,
+  updateUser,
+} from './users.js';
+import {
+  validateAppPatch,
+  validateLogin,
+  validateNewCompany,
+  validateNewUser,
+  validatePasswordChange,
+  validatePreferencesPatch,
+  validateUserPatch,
+} from './validation.js';
 
 const API_CSP = "default-src 'none'; frame-ancestors 'none'";
+
+/** Extrae el token opaco de la cabecera «Authorization: Bearer <token>». */
+function bearerToken(req) {
+  const header = req.headers.authorization;
+  if (!header) return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(String(header).trim());
+  return match ? match[1] : null;
+}
 
 function isLocalOrigin(origin) {
   try {
@@ -88,8 +123,8 @@ export function createApp({ cors = config.cors, frontendUrl = config.frontendUrl
         return;
       }
       res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization');
       res.setHeader('Access-Control-Max-Age', '600');
     }
 
@@ -123,6 +158,46 @@ export function createApp({ cors = config.cors, frontendUrl = config.frontendUrl
     next();
   });
 
+  /** Exige una sesión válida (cabecera Authorization: Bearer <token>). */
+  async function requireAuth(req, res, next) {
+    const token = bearerToken(req);
+    if (!token) {
+      throw new HttpError(401, 'Inicia sesión para continuar.', 'UNAUTHENTICATED');
+    }
+    const current = await getSessionUser(token);
+    if (!current) {
+      throw new HttpError(401, 'Tu sesión no es válida o ha caducado. Inicia sesión de nuevo.', 'SESSION_EXPIRED');
+    }
+    req.auth = { token, user: current.user, session: current.session };
+    next();
+  }
+
+  /** Exige un acceso (permiso) concreto; los administradores tienen todos. */
+  function requirePermission(permission) {
+    return (req, res, next) => {
+      if (!hasPermission(req.auth?.user, permission)) {
+        throw new HttpError(
+          403,
+          'No tienes acceso a esta función. Pídele a una persona administradora que te lo conceda.',
+          'FORBIDDEN',
+        );
+      }
+      next();
+    };
+  }
+
+  /** Reservado a la administración de plataforma (cuenta sin empresa). */
+  function requirePlatformAdmin(req, res, next) {
+    if (!req.auth?.user?.isPlatformAdmin) {
+      throw new HttpError(
+        403,
+        'Solo la administración de plataforma puede gestionar empresas.',
+        'FORBIDDEN',
+      );
+    }
+    next();
+  }
+
   app.get('/api/health', (req, res) => {
     // Dispara un intento de reconexión en segundo plano sin bloquear la respuesta.
     if (!getDbState().connected) getPool().catch(() => {});
@@ -146,36 +221,231 @@ export function createApp({ cors = config.cors, frontendUrl = config.frontendUrl
     });
   });
 
-  app.get('/api/bootstrap', async (req, res) => {
-    const [preferences, apps] = await Promise.all([getPreferences(), listApps()]);
-    res.json({ preferences, apps, system: systemInfo() });
+  // ── Autenticación (rutas públicas) ─────────────────────────────────────
+  app.post('/api/auth/login', async (req, res) => {
+    const { username, password } = validateLogin(req.body);
+    const user = await authenticate(username, password);
+    const session = await createSession(user.id);
+    const fresh = await getUser(user.id);
+    res.json({ token: session.token, expiresAt: session.expiresAt, user: fresh });
   });
 
-  app.get('/api/preferences', async (req, res) => {
+  app.get('/api/auth/session', async (req, res) => {
+    const token = bearerToken(req);
+    const current = token ? await getSessionUser(token) : null;
+    if (!current) {
+      res.json({ authenticated: false });
+      return;
+    }
+    res.json({ authenticated: true, user: current.user, session: current.session });
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    const token = bearerToken(req);
+    if (token) await revokeSession(token);
+    res.json({ ok: true });
+  });
+
+  // ── Sesión actual ──────────────────────────────────────────────────────
+  app.get('/api/auth/me', requireAuth, async (req, res) => {
+    res.json({ user: req.auth.user, session: req.auth.session, permissions: await listPermissions() });
+  });
+
+  app.post('/api/auth/password', requireAuth, async (req, res) => {
+    const { currentPassword, newPassword } = validatePasswordChange(req.body);
+    res.json(await changeOwnPassword(req.auth.user.id, currentPassword, newPassword, req.auth.token));
+  });
+
+  // ── Escritorio (requiere sesión) ───────────────────────────────────────
+  app.get('/api/bootstrap', requireAuth, async (req, res) => {
+    const [preferences, apps] = await Promise.all([getPreferences(), listApps()]);
+    const user = req.auth.user;
+    res.json({
+      preferences,
+      // Cada usuario solo recibe las aplicaciones para las que tiene acceso.
+      apps: apps.filter((app) => canAccessApp(user, app.id)),
+      system: systemInfo(),
+      user,
+      permissions: await listPermissions(),
+      appPermissions: APP_ACCESS_PERMISSIONS,
+      session: req.auth.session,
+    });
+  });
+
+  // Catálogo de accesos guardado en SQL Server (para pintar la gestión de usuarios).
+  app.get('/api/permissions', requireAuth, async (req, res) => {
+    res.json({ permissions: await listPermissions() });
+  });
+
+  app.get('/api/preferences', requireAuth, async (req, res) => {
     res.json(await getPreferences());
   });
 
-  app.patch('/api/preferences', async (req, res) => {
+  app.patch('/api/preferences', requireAuth, requirePermission('sistema.preferences'), async (req, res) => {
     const patch = validatePreferencesPatch(req.body);
     res.json(await updatePreferences(patch));
   });
 
-  app.get('/api/apps', async (req, res) => {
+  app.get('/api/apps', requireAuth, requirePermission('sistema.access'), async (req, res) => {
     res.json(await listApps());
   });
 
-  app.get('/api/apps/:id', async (req, res) => {
+  app.get('/api/apps/:id', requireAuth, requirePermission('sistema.access'), async (req, res) => {
     res.json(await getApp(req.params.id));
   });
 
-  app.patch('/api/apps/:id', async (req, res) => {
+  app.patch('/api/apps/:id', requireAuth, requirePermission('sistema.apps'), async (req, res) => {
     const appRow = await getApp(req.params.id);
     const patch = validateAppPatch(req.body, appRow);
     res.json(await updateApp(appRow.id, patch));
   });
 
-  app.post('/api/apps/:id/reset', async (req, res) => {
+  app.post('/api/apps/:id/reset', requireAuth, requirePermission('sistema.apps'), async (req, res) => {
     res.json(await resetApp(req.params.id));
+  });
+
+  // ── Empresas (solo administración de plataforma) ───────────────────────
+  app.get('/api/companies', requireAuth, requirePlatformAdmin, async (req, res) => {
+    res.json({ companies: await listCompanies(), permissions: await listPermissions() });
+  });
+
+  app.post('/api/companies', requireAuth, requirePlatformAdmin, async (req, res) => {
+    const data = validateNewCompany(req.body);
+    const result = await createCompany(data);
+    res.status(201).json(result);
+  });
+
+  // ── Usuarios y accesos ─────────────────────────────────────────────────
+  app.get('/api/users', requireAuth, requirePermission('sistema.users'), async (req, res) => {
+    const actor = req.auth.user;
+    const [users, permissions, companies] = await Promise.all([
+      actor.isPlatformAdmin ? listUsers() : listUsers({ companyId: actor.companyId }),
+      listPermissions(),
+      actor.isPlatformAdmin ? listCompanies() : Promise.resolve([]),
+    ]);
+    res.json({ users, permissions, companies });
+  });
+
+  app.post('/api/users', requireAuth, requirePermission('sistema.users'), async (req, res) => {
+    const actor = req.auth.user;
+    const validPermissions = await listPermissionIds();
+    const data = validateNewUser(req.body, { validPermissions });
+
+    if (data.isAdmin && !actor.isAdmin) {
+      throw new HttpError(403, 'Solo una persona administradora puede crear cuentas administradoras.', 'FORBIDDEN');
+    }
+    if (data.isAdmin) data.permissions = [...validPermissions];
+
+    if (actor.isPlatformAdmin) {
+      if (!data.companyId) {
+        throw new ValidationError('Selecciona la empresa a la que pertenecerá el usuario.', { field: 'companyId' });
+      }
+    } else {
+      // La empresa administradora solo puede crear usuarios dentro de su empresa.
+      data.companyId = actor.companyId;
+      if (!data.isAdmin) {
+        const own = new Set(actor.permissions || []);
+        const extra = (data.permissions || []).filter((permission) => !own.has(permission));
+        if (extra.length > 0) {
+          throw new HttpError(
+            403,
+            'No puedes conceder accesos que tu propia cuenta no tiene.',
+            'FORBIDDEN',
+          );
+        }
+      }
+    }
+
+    res.status(201).json(await createUser(data));
+  });
+
+  app.patch('/api/users/:id', requireAuth, requirePermission('sistema.users'), async (req, res) => {
+    const actor = req.auth.user;
+    const target = await getUser(req.params.id);
+    const validPermissions = await listPermissionIds();
+    const patch = validateUserPatch(req.body, { validPermissions });
+
+    // Aislamiento multiempresa: nadie fuera de la administración de plataforma
+    // puede tocar cuentas de otra empresa ni la cuenta de plataforma.
+    if (!actor.isPlatformAdmin) {
+      if (target.isPlatformAdmin || target.companyId !== actor.companyId) {
+        throw new HttpError(403, 'No puedes modificar usuarios de otra empresa.', 'FORBIDDEN');
+      }
+      if (target.id === actor.id) {
+        throw new HttpError(
+          403,
+          'No puedes modificar tu propia cuenta desde la gestión de usuarios. Cambia tu clave desde tu cuenta.',
+          'FORBIDDEN',
+        );
+      }
+    }
+
+    if (target.id === actor.id) {
+      if (patch.password !== undefined) {
+        throw new ValidationError('Para cambiar tu propia clave usa la opción «Cambiar clave» de tu cuenta.');
+      }
+      if (patch.isAdmin === false) {
+        throw new ValidationError(
+          'No puedes quitarte a ti mismo el rol de administrador. Pídeselo a otra persona administradora.',
+        );
+      }
+      if (patch.active === false) {
+        throw new ValidationError('No puedes desactivar tu propia cuenta.');
+      }
+    }
+
+    if (patch.isAdmin === true && !actor.isAdmin) {
+      throw new HttpError(
+        403,
+        'Solo una persona administradora puede otorgar el rol de administrador.',
+        'FORBIDDEN',
+      );
+    }
+    if (!actor.isAdmin && patch.permissions !== undefined) {
+      const own = new Set(actor.permissions || []);
+      const extra = patch.permissions.filter((permission) => !own.has(permission));
+      if (extra.length > 0) {
+        throw new HttpError(403, 'No puedes conceder accesos que tu propia cuenta no tiene.', 'FORBIDDEN');
+      }
+    }
+
+    res.json(await updateUser(target.id, patch));
+  });
+
+  app.delete('/api/users/:id', requireAuth, requirePermission('sistema.users'), async (req, res) => {
+    const actor = req.auth.user;
+    const target = await getUser(req.params.id);
+    if (target.id === actor.id) {
+      throw new ValidationError('No puedes eliminar tu propia cuenta.');
+    }
+    if (!actor.isPlatformAdmin && (target.isPlatformAdmin || target.companyId !== actor.companyId)) {
+      throw new HttpError(403, 'No puedes eliminar usuarios de otra empresa.', 'FORBIDDEN');
+    }
+    if (target.isAdmin && !actor.isAdmin) {
+      throw new HttpError(403, 'Solo una persona administradora puede eliminar cuentas administradoras.', 'FORBIDDEN');
+    }
+    if (target.isAdmin && target.active) {
+      // Nunca puede quedar una empresa (o la plataforma) sin administrador activo.
+      const users =
+        target.companyId === null
+          ? await listUsers()
+          : await listUsers({ companyId: target.companyId });
+      const otherAdmins = users.filter(
+        (user) =>
+          user.isAdmin &&
+          user.active &&
+          user.id !== target.id &&
+          (target.companyId === null ? user.companyId === null : user.companyId === target.companyId),
+      ).length;
+      if (otherAdmins === 0) {
+        throw new ValidationError(
+          target.companyId === null
+            ? 'Debe existir al menos una cuenta administradora de plataforma activa.'
+            : 'Debe existir al menos un administrador activo en la empresa. No puedes eliminar a la última cuenta administradora.',
+        );
+      }
+    }
+    res.json(await deleteUser(target.id));
   });
 
   app.use('/api', (req, res) => {
