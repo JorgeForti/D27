@@ -1,6 +1,6 @@
 {
   "name": "@dinamic-os/backend",
-  "version": "Alpha 26.1228.0858",
+  "version": "Alpha 26.1229.1134",
   "private": true,
   "description": "Dinamic OS · Backend: API REST (Express 5) + SQL Server, con HTTP/HTTPS local.",
   "type": "module",

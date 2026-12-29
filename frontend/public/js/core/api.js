@@ -176,6 +176,50 @@ async function request(path, { method = 'GET', body, timeout = REQUEST_TIMEOUT_M
   return payload;
 }
 
+async function requestBlob(path, { timeout = REQUEST_TIMEOUT_MS } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  const token = getSessionToken();
+  let response;
+  try {
+    response = await fetch(apiUrl(path), {
+      method: 'GET',
+      headers: {
+        Accept: 'image/*',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      // `cache` solo admite valores de la API de Fetch (no directivas HTTP).
+      cache: 'no-store',
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+  } catch (error) {
+    const timedOut = error?.name === 'AbortError';
+    throw new ApiError(
+      timedOut ? 'El servidor tardó demasiado en responder.' : 'No se pudo conectar con el servidor de Dinamic OS.',
+      { status: 0, code: timedOut ? 'TIMEOUT' : 'NETWORK_ERROR', cause: error },
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!response.ok) {
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    const info = payload?.error;
+    const error = new ApiError(info?.message || `El servidor respondió con un error (${response.status}).`, {
+      status: response.status,
+      code: info?.code || 'HTTP_ERROR',
+    });
+    if (response.status === 401) notifyUnauthorized({ code: error.code, message: error.message, path });
+    throw error;
+  }
+  return response.blob();
+}
+
 export const api = {
   health: () => request('/health', { timeout: 6000, auth: false }),
   // Autenticación
@@ -204,4 +248,18 @@ export const api = {
   createUser: (payload) => request('/users', { method: 'POST', body: payload }),
   updateUser: (id, patch) => request(`/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
   deleteUser: (id) => request(`/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  // Charlas (mensajería interna)
+  charlasConversations: () => request('/charlas/conversations'),
+  charlasUnread: () => request('/charlas/unread', { timeout: 8000 }),
+  charlasMessages: (userId, { afterId, limit } = {}) => {
+    const params = new URLSearchParams();
+    if (afterId !== undefined && afterId !== null) params.set('afterId', String(afterId));
+    if (limit !== undefined && limit !== null) params.set('limit', String(limit));
+    const query = params.toString();
+    return request(`/charlas/conversations/${encodeURIComponent(userId)}/messages${query ? `?${query}` : ''}`);
+  },
+  charlasMarkRead: (userId) =>
+    request(`/charlas/conversations/${encodeURIComponent(userId)}/read`, { method: 'POST', body: {} }),
+  sendCharlasMessage: (payload) => request('/charlas/messages', { method: 'POST', body: payload, timeout: 30000 }),
+  charlasMessageImage: (messageId) => requestBlob(`/charlas/messages/${encodeURIComponent(messageId)}/image`),
 };

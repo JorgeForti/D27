@@ -27,6 +27,14 @@ import {
   hasPermission,
 } from './defaults.js';
 import { createCompany, listCompanies } from './companies.js';
+import {
+  getMessageImage,
+  getUnreadSummary,
+  listConversations,
+  listMessages,
+  markConversationRead,
+  sendMessage,
+} from './charlas.js';
 import { listPermissionIds, listPermissions } from './permissions.js';
 import {
   authenticate,
@@ -44,6 +52,7 @@ import {
   validateAppPatch,
   validateLogin,
   validateNewCompany,
+  validateNewMessage,
   validateNewUser,
   validatePasswordChange,
   validatePreferencesPatch,
@@ -135,6 +144,9 @@ export function createApp({ cors = config.cors, frontendUrl = config.frontendUrl
     next();
   });
 
+  // Charlas admite imágenes de hasta 2 MB (unos 2,7 MB en base64): su ruta de
+  // envío usa un límite propio antes del parser general del resto de la API.
+  app.use('/api/charlas/messages', express.json({ limit: '4mb' }));
   app.use(express.json({ limit: '32kb' }));
 
   // ── Información del servicio en la raíz ────────────────────────────────
@@ -446,6 +458,43 @@ export function createApp({ cors = config.cors, frontendUrl = config.frontendUrl
       }
     }
     res.json(await deleteUser(target.id));
+  });
+
+  // ── Charlas (mensajería interna) ───────────────────────────────────────
+  app.get('/api/charlas/conversations', requireAuth, async (req, res) => {
+    res.json(await listConversations(req.auth.user));
+  });
+
+  app.get('/api/charlas/unread', requireAuth, async (req, res) => {
+    res.json(await getUnreadSummary(req.auth.user));
+  });
+
+  app.get('/api/charlas/conversations/:userId/messages', requireAuth, async (req, res) => {
+    res.json(
+      await listMessages(req.auth.user, req.params.userId, {
+        afterId: req.query.afterId,
+        limit: req.query.limit,
+      }),
+    );
+  });
+
+  app.post('/api/charlas/conversations/:userId/read', requireAuth, async (req, res) => {
+    res.json(await markConversationRead(req.auth.user, req.params.userId));
+  });
+
+  app.post('/api/charlas/messages', requireAuth, async (req, res) => {
+    const data = validateNewMessage(req.body);
+    const result = await sendMessage(req.auth.user, data);
+    res.status(201).json(result);
+  });
+
+  app.get('/api/charlas/messages/:id/image', requireAuth, async (req, res) => {
+    const image = await getMessageImage(req.auth.user, req.params.id);
+    res.setHeader('Content-Type', image.mimeType);
+    res.setHeader('Content-Length', String(image.data.length));
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(image.fileName)}`);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.end(image.data);
   });
 
   app.use('/api', (req, res) => {

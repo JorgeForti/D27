@@ -3,6 +3,7 @@ import { emit, on } from './events.js';
 import { wm } from './windowManager.js';
 import { showToast } from './toast.js';
 import { escapeHtml, iconUrl } from './utils.js';
+import { getCharlasUnread } from './charlas.js';
 
 let dockEl = null;
 let itemsEl = null;
@@ -26,6 +27,7 @@ function buildItemHtml(app) {
   return `
     <button type="button" class="dock-item dock-item--app" data-dock="app" data-app-id="${escapeHtml(app.id)}" aria-label="${escapeHtml(app.name)}" aria-haspopup="dialog">
       <img class="dock-item-art" src="${escapeHtml(iconUrl(app))}" alt="" draggable="false">
+      <span class="dock-badge" data-dock-badge hidden></span>
       <span class="dock-running-dot" aria-hidden="true"></span>
       <span class="dock-tooltip">${escapeHtml(app.name)}</span>
     </button>`;
@@ -69,7 +71,15 @@ function updateStates() {
     item.classList.toggle('is-active', active);
     const name = app?.name || appId;
     const suffix = running ? (active ? ' — activa' : ' — abierta') : '';
-    item.setAttribute('aria-label', `${name}${suffix}`);
+    const unread = appId === 'charlas' ? getCharlasUnread().totalUnread : 0;
+    const badge = item.querySelector('.dock-badge');
+    if (badge) {
+      badge.hidden = unread <= 0;
+      badge.textContent = unread > 99 ? '99+' : unread > 0 ? String(unread) : '';
+    }
+    item.classList.toggle('has-badge', unread > 0);
+    const unreadSuffix = unread > 0 ? ` — ${unread} ${unread === 1 ? 'mensaje sin leer' : 'mensajes sin leer'}` : '';
+    item.setAttribute('aria-label', `${name}${suffix}${unreadSuffix}`);
   });
 }
 
@@ -196,6 +206,7 @@ export function initDock() {
 
   on('apps:changed', () => renderDock());
   on('windows:changed', () => updateStates());
+  on('charlas:unread', () => updateStates());
   on('launchpad:state', ({ open }) => {
     itemsEl
       .querySelector('.dock-item--launchpad')

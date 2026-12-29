@@ -82,6 +82,28 @@ BEGIN
 END;
 GO
 
+-- Segunda aplicación: Charlas (mensajería interna entre usuarios y administración).
+IF NOT EXISTS (SELECT 1 FROM dbo.apps WHERE id = N'charlas')
+BEGIN
+    INSERT INTO dbo.apps (
+        id, name, description, icon, version,
+        enabled, pinned_to_dock, auto_start, remember_window,
+        default_width, default_height, min_width, min_height,
+        allow_multiple, always_on_top, notifications
+    )
+    VALUES (
+        N'charlas',
+        N'Charlas',
+        N'Mensajería interna para hablar con personas de tu empresa y con la administración de la plataforma.',
+        N'charlas',
+        N'1.0.0',
+        1, 1, 0, 1,
+        980, 660, 700, 480,
+        0, 0, 1
+    );
+END;
+GO
+
 -- ───────────────────────────── Empresas (plataforma multiempresa) ─────────────────────────────
 -- Cada empresa registrada agrupa a sus usuarios. La cuenta administradora de
 -- plataforma (sin empresa) es la única con company_id NULL.
@@ -229,5 +251,68 @@ BEGIN
         CONSTRAINT FK_user_sessions_user FOREIGN KEY (user_id) REFERENCES dbo.users(id) ON DELETE CASCADE
     );
     CREATE INDEX IX_user_sessions_user ON dbo.user_sessions (user_id);
+END;
+GO
+
+-- ───────────────────────────── Charlas (mensajería interna) ─────────────────────────────
+-- Mensajes directos 1:1 entre cuentas. Cada mensaje puede llevar texto, una imagen
+-- (máx. 2 MB, guardada en la propia fila) o ambas cosas. No hay borrado ni bloqueo.
+-- Se guardan los nombres visibles como instantánea para conservar el historial si
+-- una cuenta se elimina; por eso no hay claves foráneas hacia dbo.users.
+IF OBJECT_ID(N'dbo.charlas_messages', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.charlas_messages (
+        id             BIGINT IDENTITY(1,1) NOT NULL,
+        sender_id      INT             NOT NULL,
+        recipient_id   INT             NOT NULL,
+        sender_name    NVARCHAR(120)   NOT NULL CONSTRAINT DF_charlas_sender_name DEFAULT N'',
+        recipient_name NVARCHAR(120)   NOT NULL CONSTRAINT DF_charlas_recipient_name DEFAULT N'',
+        body           NVARCHAR(2000)  NOT NULL CONSTRAINT DF_charlas_body DEFAULT N'',
+        image_data     VARBINARY(MAX)  NULL,
+        image_mime     NVARCHAR(40)    NULL,
+        image_name     NVARCHAR(160)   NULL,
+        image_size     INT             NULL,
+        created_at     DATETIME2(3)    NOT NULL CONSTRAINT DF_charlas_created DEFAULT SYSUTCDATETIME(),
+        read_at        DATETIME2(3)    NULL,
+        CONSTRAINT PK_charlas_messages PRIMARY KEY CLUSTERED (id)
+    );
+    CREATE INDEX IX_charlas_pair ON dbo.charlas_messages (sender_id, recipient_id, created_at);
+    CREATE INDEX IX_charlas_unread ON dbo.charlas_messages (recipient_id, read_at);
+END;
+GO
+
+-- Migraciones para tablas creadas con versiones previas del esquema.
+IF EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_charlas_sender')
+BEGIN
+    ALTER TABLE dbo.charlas_messages DROP CONSTRAINT FK_charlas_sender;
+END;
+GO
+IF EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_charlas_recipient')
+BEGIN
+    ALTER TABLE dbo.charlas_messages DROP CONSTRAINT FK_charlas_recipient;
+END;
+GO
+IF COL_LENGTH(N'dbo.charlas_messages', N'sender_name') IS NULL
+BEGIN
+    ALTER TABLE dbo.charlas_messages ADD sender_name NVARCHAR(120) NOT NULL CONSTRAINT DF_charlas_sender_name DEFAULT N'';
+END;
+GO
+IF COL_LENGTH(N'dbo.charlas_messages', N'recipient_name') IS NULL
+BEGIN
+    ALTER TABLE dbo.charlas_messages ADD recipient_name NVARCHAR(120) NOT NULL CONSTRAINT DF_charlas_recipient_name DEFAULT N'';
+END;
+GO
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes WHERE name = N'IX_charlas_pair' AND object_id = OBJECT_ID(N'dbo.charlas_messages')
+)
+BEGIN
+    CREATE INDEX IX_charlas_pair ON dbo.charlas_messages (sender_id, recipient_id, created_at);
+END;
+GO
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes WHERE name = N'IX_charlas_unread' AND object_id = OBJECT_ID(N'dbo.charlas_messages')
+)
+BEGIN
+    CREATE INDEX IX_charlas_unread ON dbo.charlas_messages (recipient_id, read_at);
 END;
 GO

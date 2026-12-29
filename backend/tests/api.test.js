@@ -110,6 +110,17 @@ after(async () => {
         .request()
         .input('prefix', `${TEST_PREFIX}-%`)
         .query(`
+          DELETE FROM dbo.charlas_messages
+          WHERE sender_id IN (
+                  SELECT id FROM dbo.users
+                  WHERE company_id IN (SELECT id FROM dbo.companies WHERE reference LIKE @prefix)
+                )
+             OR recipient_id IN (
+                  SELECT id FROM dbo.users
+                  WHERE company_id IN (SELECT id FROM dbo.companies WHERE reference LIKE @prefix)
+                )
+             OR sender_name LIKE N'Usuario Charlas%'
+             OR recipient_name LIKE N'Usuario Charlas%';
           DELETE FROM dbo.users
           WHERE company_id IN (SELECT id FROM dbo.companies WHERE reference LIKE @prefix);
           DELETE FROM dbo.companies WHERE reference LIKE @prefix;
@@ -1209,5 +1220,461 @@ describe('Empresas y usuarios (plataforma multiempresa)', () => {
     const selfDelete = await api('DELETE', `/api/users/${state.adminA2.id}`, { token: state.adminA2Token });
     assert.equal(selfDelete.status, 422);
     assert.equal(selfDelete.body.error.message, 'No puedes eliminar tu propia cuenta.');
+  });
+});
+
+/* ───────────────────────────── Charlas ───────────────────────────── */
+
+describe('Charlas (mensajería interna)', () => {
+  const st = {};
+  const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  // PNG mínimo de 1×1 pixel (válido por sus bytes mágicos).
+  const PNG_1PX =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  async function imageRequest(path, token) {
+    const init = { method: 'GET' };
+    if (token) init.headers = { Authorization: `Bearer ${token}` };
+    const response = await fetch(baseUrl + path, init);
+    const buffer = Buffer.from(await response.arrayBuffer());
+    return { status: response.status, type: response.headers.get('content-type'), buffer };
+  }
+
+  async function createCompany(suffix) {
+    const payload = testCompanyPayload(suffix, {
+      reference: `${TEST_PREFIX}-CH${suffix}`.toLowerCase(),
+      taxId: `${TEST_PREFIX}-TAX-CH${suffix}`.toLowerCase(),
+      adminUsername: `adm.${TEST_PREFIX}.ch${suffix}`.toLowerCase(),
+      adminDisplayName: `Admin Charlas ${suffix}`,
+    });
+    const { status, body } = await api('POST', '/api/companies', { body: payload });
+    assert.equal(status, 201, `La empresa de pruebas ${suffix} debe crearse`);
+    return body;
+  }
+
+  async function createUser(username, displayName, companyId) {
+    const { status, body } = await api('POST', '/api/users', {
+      body: { username, displayName, password: TEST_PASSWORD, companyId },
+    });
+    assert.equal(status, 201, `El usuario ${username} debe crearse`);
+    return body;
+  }
+
+  async function login(username) {
+    const { status, body } = await loginAs(username, TEST_PASSWORD);
+    assert.equal(status, 200, `La cuenta ${username} debe poder iniciar sesión`);
+    return body.token;
+  }
+
+  async function sendMessage(token, recipientId, payload) {
+    return api('POST', '/api/charlas/messages', { token, body: { recipientId, ...payload } });
+  }
+
+  before(async () => {
+    const companyX = await createCompany('X');
+    st.companyX = companyX.company;
+    st.adminX = companyX.admin;
+    st.adminXToken = await login(st.adminX.username);
+
+    const companyY = await createCompany('Y');
+    st.companyY = companyY.company;
+    st.adminY = companyY.admin;
+    st.adminYToken = await login(st.adminY.username);
+
+    st.userX = await createUser(
+      `usr.${TEST_PREFIX}.chx`.toLowerCase(),
+      'Usuario Charlas X',
+      st.companyX.id,
+    );
+    st.userXToken = await login(st.userX.username);
+
+    st.userY = await createUser(
+      `usr.${TEST_PREFIX}.chy`.toLowerCase(),
+      'Usuario Charlas Y',
+      st.companyY.id,
+    );
+    st.userYToken = await login(st.userY.username);
+
+    st.userX2 = await createUser(
+      `usr.${TEST_PREFIX}.chx2`.toLowerCase(),
+      'Usuario Charlas X Dos',
+      st.companyX.id,
+    );
+  });
+
+  it('la aplicación Charlas viene sembrada, activa y anclada al Dock', async () => {
+    const { status, body } = await api('GET', '/api/apps');
+    assert.equal(status, 200);
+    const app = body.find((item) => item.id === 'charlas');
+    assert.ok(app, 'La app «charlas» debe estar sembrada en dbo.apps');
+    assert.equal(app.name, 'Charlas');
+    assert.equal(app.icon, 'charlas');
+    assert.equal(app.enabled, true);
+    assert.equal(app.pinnedToDock, true);
+    assert.equal(app.notifications, true);
+    assert.equal(app.rememberWindow, true);
+    assert.equal(app.defaultWidth, 980);
+    assert.equal(app.defaultHeight, 660);
+    assert.equal(app.minWidth, 700);
+    assert.equal(app.minHeight, 480);
+  });
+
+  it('un usuario ve su empresa y la administración, nunca otras empresas', async () => {
+    const { status, body } = await api('GET', '/api/charlas/conversations', { token: st.userXToken });
+    assert.equal(status, 200);
+    const ids = body.conversations.map((item) => item.user.id);
+
+    assert.ok(ids.includes(st.adminX.id), 'Debe ver al administrador de su empresa');
+    assert.ok(ids.includes(adminUserId), 'Debe ver a la administración de la plataforma');
+    assert.ok(!ids.includes(st.userY.id), 'No debe ver usuarios de otra empresa');
+    assert.ok(!ids.includes(st.adminY.id), 'No debe ver al administrador de otra empresa');
+
+    const platform = body.conversations.find((item) => item.user.id === adminUserId);
+    assert.equal(platform.user.isPlatformAdmin, true);
+    assert.equal(platform.user.canSend, true);
+    assert.equal(platform.unreadCount, 0);
+    assert.equal(body.totalUnread, 0);
+    assert.equal(body.limits.maxBodyLength, 2000);
+    assert.equal(body.limits.maxImageBytes, 2 * 1024 * 1024);
+    assert.deepEqual([...body.limits.imageMimeTypes], ['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+
+    // La administración de plataforma ve a todos los usuarios activos.
+    const adminsView = await api('GET', '/api/charlas/conversations');
+    const adminIds = adminsView.body.conversations.map((item) => item.user.id);
+    assert.ok(adminIds.includes(st.userX.id));
+    assert.ok(adminIds.includes(st.userY.id));
+    assert.ok(adminIds.includes(st.userX2.id));
+  });
+
+  it('permite mensajes de texto en la misma empresa y marcarlos como leídos', async () => {
+    const send = await sendMessage(st.userXToken, st.adminX.id, {
+      body: 'Hola, ¿recibes este mensaje?',
+    });
+    assert.equal(send.status, 201);
+    assert.ok(send.body.message.id > 0);
+    assert.equal(send.body.message.mine, true);
+    assert.equal(send.body.message.senderId, st.userX.id);
+    assert.equal(send.body.message.recipientId, st.adminX.id);
+    assert.equal(send.body.message.senderName, 'Usuario Charlas X');
+    assert.equal(send.body.message.readAt, null);
+    assert.equal(send.body.message.image, null);
+    st.firstMessageId = send.body.message.id;
+
+    const convs = await api('GET', '/api/charlas/conversations', { token: st.adminXToken });
+    const entry = convs.body.conversations.find((item) => item.user.id === st.userX.id);
+    assert.ok(entry, 'La conversación debe aparecer en el listado');
+    assert.equal(entry.unreadCount, 1);
+    assert.equal(entry.lastMessage.body, 'Hola, ¿recibes este mensaje?');
+    assert.equal(entry.lastMessage.mine, false);
+
+    const unread = await api('GET', '/api/charlas/unread', { token: st.adminXToken });
+    assert.equal(unread.status, 200);
+    assert.equal(unread.body.totalUnread, 1);
+    assert.equal(unread.body.items[0].userId, st.userX.id);
+    assert.equal(unread.body.items[0].senderName, 'Usuario Charlas X');
+
+    const thread = await api('GET', `/api/charlas/conversations/${st.userX.id}/messages`, {
+      token: st.adminXToken,
+    });
+    assert.equal(thread.status, 200);
+    assert.equal(thread.body.counterpart.id, st.userX.id);
+    assert.equal(thread.body.counterpart.canSend, true);
+    assert.ok(thread.body.messages.some((item) => item.id === st.firstMessageId && !item.mine));
+
+    const read = await api('POST', `/api/charlas/conversations/${st.userX.id}/read`, {
+      token: st.adminXToken,
+    });
+    assert.equal(read.status, 200);
+    assert.equal(read.body.read, 1);
+    assert.equal(read.body.totalUnread, 0);
+
+    const after = await api('GET', '/api/charlas/unread', { token: st.adminXToken });
+    assert.equal(after.body.totalUnread, 0);
+
+    const repeat = await api('POST', `/api/charlas/conversations/${st.userX.id}/read`, {
+      token: st.adminXToken,
+    });
+    assert.equal(repeat.body.read, 0, 'Marcar de nuevo no debe contar mensajes ya leídos');
+  });
+
+  it('impide escribirse a uno mismo, a otra empresa y a cuentas inexistentes', async () => {
+    const self = await sendMessage(st.userXToken, st.userX.id, { body: 'Nota para mí mismo' });
+    assert.equal(self.status, 422);
+    assert.equal(self.body.error.code, 'VALIDATION_ERROR');
+    assert.match(self.body.error.message, /ti mismo/);
+
+    const other = await sendMessage(st.userXToken, st.userY.id, { body: 'Hola, ¿me oyes?' });
+    assert.equal(other.status, 403);
+    assert.equal(other.body.error.code, 'CHARLA_FORBIDDEN');
+    assert.match(other.body.error.message, /otra empresa/);
+
+    const missing = await sendMessage(st.userXToken, 999999999, { body: '¿Hay alguien?' });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.body.error.code, 'NOT_FOUND');
+  });
+
+  it('la administración de plataforma escribe a cualquier empresa y recibe mensajes de todos', async () => {
+    const cross = await sendMessage(adminToken, st.userY.id, {
+      body: 'Mensaje desde la administración de la plataforma.',
+    });
+    assert.equal(cross.status, 201, 'La plataforma puede escribir a otra empresa');
+    assert.equal(cross.body.message.senderId, adminUserId);
+    assert.equal(cross.body.message.senderName, 'Administrador');
+
+    const back = await sendMessage(st.userYToken, adminUserId, { body: 'Recibido, gracias.' });
+    assert.equal(back.status, 201, 'Cualquier usuario puede escribir a la plataforma');
+
+    const unread = await api('GET', '/api/charlas/unread');
+    assert.equal(unread.body.totalUnread, 1);
+    const item = unread.body.items.find((entry) => entry.userId === st.userY.id);
+    assert.ok(item, 'El mensaje de la empresa Y debe contabilizarse');
+    assert.equal(item.senderName, 'Usuario Charlas Y');
+    assert.equal(item.unreadCount, 1);
+
+    // Una empresa no puede leer ni escribir a la otra.
+    const blocked = await sendMessage(st.adminYToken, st.userX.id, { body: 'Intento cruzado' });
+    assert.equal(blocked.status, 403);
+
+    const read = await api('POST', `/api/charlas/conversations/${st.userY.id}/read`);
+    assert.equal(read.body.read, 1);
+    assert.equal(read.body.totalUnread, 0);
+  });
+
+  it('valida el contenido: vacío, límite de caracteres y campos desconocidos', async () => {
+    const empty = await sendMessage(st.userXToken, st.adminX.id, { body: '     ' });
+    assert.equal(empty.status, 422);
+    assert.match(empty.body.error.message, /Escribe un mensaje o adjunta una imagen/);
+
+    const tooLong = await sendMessage(st.userXToken, st.adminX.id, { body: 'x'.repeat(2001) });
+    assert.equal(tooLong.status, 422);
+    assert.match(tooLong.body.error.message, /2000 caracteres/);
+
+    const unknown = await api('POST', '/api/charlas/messages', {
+      token: st.userXToken,
+      body: { recipientId: st.adminX.id, body: 'Hola', deleted: true },
+    });
+    assert.equal(unknown.status, 422);
+    assert.match(unknown.body.error.message, /Campo desconocido/);
+
+    const notObject = await api('POST', '/api/charlas/messages', { token: st.userXToken, raw: '[]' });
+    assert.equal(notObject.status, 422);
+
+    const valid = await sendMessage(st.userXToken, st.adminX.id, { body: 'x'.repeat(2000) });
+    assert.equal(valid.status, 201, 'Un mensaje de 2000 caracteres debe aceptarse');
+    await api('POST', `/api/charlas/conversations/${st.userX.id}/read`, { token: st.adminXToken });
+  });
+
+  it('envía imágenes dentro del límite y las sirve solo a los participantes', async () => {
+    const send = await sendMessage(st.userXToken, st.adminX.id, {
+      image: { data: `data:image/png;base64,${PNG_1PX}`, fileName: 'captura.png' },
+    });
+    assert.equal(send.status, 201);
+    assert.equal(send.body.message.body, '');
+    assert.equal(send.body.message.image.mimeType, 'image/png');
+    assert.equal(send.body.message.image.fileName, 'captura.png');
+    assert.ok(send.body.message.image.size > 0);
+    assert.match(send.body.message.image.url, /^\/api\/charlas\/messages\/\d+\/image$/);
+    st.imageMessageId = send.body.message.id;
+
+    const asRecipient = await imageRequest(
+      `/api/charlas/messages/${st.imageMessageId}/image`,
+      st.adminXToken,
+    );
+    assert.equal(asRecipient.status, 200);
+    assert.match(asRecipient.type, /image\/png/);
+    assert.ok(asRecipient.buffer.subarray(0, 8).equals(PNG_MAGIC), 'Debe devolver los bytes PNG');
+
+    const asSender = await imageRequest(
+      `/api/charlas/messages/${st.imageMessageId}/image`,
+      st.userXToken,
+    );
+    assert.equal(asSender.status, 200);
+
+    const asStranger = await imageRequest(
+      `/api/charlas/messages/${st.imageMessageId}/image`,
+      st.userYToken,
+    );
+    assert.equal(asStranger.status, 404, 'Un tercero no debe acceder a la imagen');
+
+    const noSession = await imageRequest(`/api/charlas/messages/${st.imageMessageId}/image`, null);
+    assert.equal(noSession.status, 401);
+
+    await api('POST', `/api/charlas/conversations/${st.userX.id}/read`, { token: st.adminXToken });
+  });
+
+  it('rechaza imágenes de más de 2 MB, formatos no admitidos y datos inválidos', async () => {
+    const tooBig = Buffer.concat([PNG_MAGIC, Buffer.alloc(2 * 1024 * 1024 + 64)]);
+    const big = await sendMessage(st.userXToken, st.adminX.id, {
+      image: { data: tooBig.toString('base64'), fileName: 'grande.png' },
+    });
+    assert.equal(big.status, 422);
+    assert.match(big.body.error.message, /2 MB/);
+
+    const notImage = await sendMessage(st.userXToken, st.adminX.id, {
+      image: { data: Buffer.from('esto no es una imagen').toString('base64'), fileName: 'nota.txt' },
+    });
+    assert.equal(notImage.status, 422);
+    assert.match(notImage.body.error.message, /Formato de imagen no admitido/);
+
+    const broken = await sendMessage(st.userXToken, st.adminX.id, {
+      image: { data: '%%%esto-no-es-base64%%%', fileName: 'rota.png' },
+    });
+    assert.equal(broken.status, 422);
+    assert.match(broken.body.error.message, /formato válido/);
+
+    const nothing = await sendMessage(st.userXToken, st.adminX.id, { body: '' });
+    assert.equal(nothing.status, 422);
+  });
+
+  it('pagina el historial con afterId', async () => {
+    const first = await sendMessage(adminToken, st.userX.id, { body: 'Primer mensaje' });
+    assert.equal(first.status, 201);
+    const second = await sendMessage(adminToken, st.userX.id, { body: 'Segundo mensaje' });
+    assert.equal(second.status, 201);
+
+    const page = await api(
+      'GET',
+      `/api/charlas/conversations/${adminUserId}/messages?afterId=${first.body.message.id}`,
+      { token: st.userXToken },
+    );
+    assert.equal(page.status, 200);
+    assert.deepEqual(
+      page.body.messages.map((item) => item.id),
+      [second.body.message.id],
+      'afterId debe devolver solo los mensajes posteriores',
+    );
+
+    const full = await api('GET', `/api/charlas/conversations/${adminUserId}/messages`, {
+      token: st.userXToken,
+    });
+    assert.ok(full.body.messages.length >= 2);
+    assert.equal(full.body.totalUnread, 2);
+
+    const read = await api('POST', `/api/charlas/conversations/${adminUserId}/read`, {
+      token: st.userXToken,
+    });
+    assert.equal(read.body.read, 2);
+    assert.equal(read.body.totalUnread, 0);
+  });
+
+  it('no existe borrado de mensajes ni bloqueo de usuarios', async () => {
+    const message = await sendMessage(st.userXToken, st.adminX.id, { body: 'Mensaje permanente' });
+    assert.equal(message.status, 201);
+    const id = message.body.message.id;
+
+    const remove = await api('DELETE', `/api/charlas/messages/${id}`);
+    assert.equal(remove.status, 404);
+    assert.equal(remove.body.error.code, 'NOT_FOUND');
+
+    const removeBody = await api('POST', `/api/charlas/messages/${id}/delete`, { body: {} });
+    assert.equal(removeBody.status, 404);
+
+    const block = await api('POST', '/api/charlas/block', { body: { userId: st.adminX.id } });
+    assert.equal(block.status, 404);
+
+    const blockedList = await api('GET', '/api/charlas/blocked');
+    assert.equal(blockedList.status, 404);
+
+    const removeConversation = await api('DELETE', `/api/charlas/conversations/${st.userX.id}`);
+    assert.equal(removeConversation.status, 404);
+
+    const thread = await api('GET', `/api/charlas/conversations/${st.userX.id}/messages`, {
+      token: st.adminXToken,
+    });
+    assert.ok(
+      thread.body.messages.some((item) => item.id === id),
+      'El mensaje debe seguir existiendo: no hay borrado',
+    );
+
+    await api('POST', `/api/charlas/conversations/${st.userX.id}/read`, { token: st.adminXToken });
+  });
+
+  it('una conversación ajena responde 403 si no hay historial en común', async () => {
+    const peek = await api('GET', `/api/charlas/conversations/${st.userX.id}/messages`, {
+      token: st.adminYToken,
+    });
+    assert.equal(peek.status, 403);
+    assert.equal(peek.body.error.code, 'CHARLA_FORBIDDEN');
+
+    const read = await api('POST', `/api/charlas/conversations/${st.userX.id}/read`, {
+      token: st.adminYToken,
+    });
+    assert.equal(read.status, 200);
+    assert.equal(read.body.read, 0);
+
+    const stranger = await api('GET', '/api/charlas/conversations', { token: st.adminYToken });
+    const ids = stranger.body.conversations.map((item) => item.user.id);
+    assert.ok(!ids.includes(st.userX.id), 'No debe aparecer en sus conversaciones');
+    assert.ok(ids.includes(st.userY.id));
+  });
+
+  it('una cuenta inactiva deja de recibir mensajes', async () => {
+    const patch = await api('PATCH', `/api/users/${st.userX2.id}`, { body: { active: false } });
+    assert.equal(patch.status, 200);
+
+    const send = await sendMessage(st.userXToken, st.userX2.id, { body: '¿Sigues ahí?' });
+    assert.equal(send.status, 422);
+    assert.match(send.body.error.message, /no está activa/);
+
+    const convs = await api('GET', '/api/charlas/conversations', { token: st.userXToken });
+    const ids = convs.body.conversations.map((item) => item.user.id);
+    assert.ok(!ids.includes(st.userX2.id), 'Una cuenta inactiva sin historial no es contacto');
+
+    const restore = await api('PATCH', `/api/users/${st.userX2.id}`, { body: { active: true } });
+    assert.equal(restore.status, 200);
+  });
+
+  it('conserva el historial de una cuenta eliminada como solo lectura', async () => {
+    const temp = await createUser(
+      `usr.${TEST_PREFIX}.chtemp`.toLowerCase(),
+      'Usuario Charlas Temporal',
+      st.companyX.id,
+    );
+    st.tempUser = temp;
+
+    const send = await sendMessage(st.userXToken, temp.id, {
+      body: 'Este historial debe conservarse.',
+    });
+    assert.equal(send.status, 201);
+
+    const remove = await api('DELETE', `/api/users/${temp.id}`);
+    assert.equal(remove.status, 200);
+
+    const convs = await api('GET', '/api/charlas/conversations', { token: st.userXToken });
+    const entry = convs.body.conversations.find((item) => item.user.id === temp.id);
+    assert.ok(entry, 'La conversación debe conservarse tras eliminar la cuenta');
+    assert.equal(entry.user.exists, false);
+    assert.equal(entry.user.canSend, false);
+    assert.equal(entry.user.displayName, 'Usuario Charlas Temporal');
+    assert.equal(entry.lastMessage.body, 'Este historial debe conservarse.');
+
+    const thread = await api('GET', `/api/charlas/conversations/${temp.id}/messages`, {
+      token: st.userXToken,
+    });
+    assert.equal(thread.status, 200);
+    assert.equal(thread.body.counterpart.exists, false);
+    assert.equal(thread.body.counterpart.canSend, false);
+    assert.equal(thread.body.counterpart.displayName, 'Usuario Charlas Temporal');
+    assert.equal(thread.body.messages.length, 1);
+
+    const again = await sendMessage(st.userXToken, temp.id, { body: '¿Sigues?' });
+    assert.equal(again.status, 404);
+
+    await api('POST', `/api/charlas/conversations/${temp.id}/read`, { token: st.userXToken });
+  });
+
+  it('la API de Charlas exige sesión iniciada', async () => {
+    const conversations = await api('GET', '/api/charlas/conversations', { token: null });
+    assert.equal(conversations.status, 401);
+    assert.equal(conversations.body.error.code, 'UNAUTHENTICATED');
+
+    const unread = await api('GET', '/api/charlas/unread', { token: null });
+    assert.equal(unread.status, 401);
+
+    const send = await api('POST', '/api/charlas/messages', {
+      token: null,
+      body: { recipientId: 1, body: 'Hola' },
+    });
+    assert.equal(send.status, 401);
   });
 });

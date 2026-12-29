@@ -31,6 +31,7 @@ import { confirmDialog } from './core/dialogs.js';
 import { initPWA } from './core/pwa.js';
 import { hideLogin, initLogin, showLogin } from './core/login.js';
 import { registerApps } from './apps/index.js';
+import { refreshCharlasUnread, startCharlasMonitor, stopCharlasMonitor } from './core/charlas.js';
 
 const HEALTH_INTERVAL_MS = 12000;
 
@@ -117,6 +118,7 @@ async function bootDesktop() {
     }
     launchInitialWindows(result);
     startHealthMonitor();
+    startCharlasMonitor();
 
     if (result?.offline) {
       showToast(
@@ -168,6 +170,7 @@ function leaveDesktop({ notice = '', tone = 'info', username = '' } = {}) {
   document.querySelectorAll('#overlay-root .modal-layer').forEach((node) => node.remove());
   store.clear();
   stopHealthMonitor();
+  stopCharlasMonitor();
   booted = false;
   document.body.classList.remove('is-ready');
   if (bootEls?.shell) bootEls.shell.hidden = true;
@@ -394,6 +397,7 @@ async function pollHealth() {
       try {
         await store.refreshFromServer();
         if (!booted) return;
+        refreshCharlasUnread();
         showToast('La conexión con el servidor se restableció. La configuración está sincronizada.', {
           title: 'De nuevo en línea',
           kind: 'success',
@@ -473,6 +477,14 @@ function attachGlobalListeners() {
   // Al abrir Launchpad o un diálogo, cierra menús y popovers abiertos.
   on('launchpad:state', ({ open }) => {
     if (open) menubar.closeAll();
+  });
+
+  // Abrir una conversación concreta desde una notificación de Charlas.
+  on('charlas:open', ({ userId } = {}) => {
+    if (!booted) return;
+    menubar.closeAll();
+    wm.openApp('charlas');
+    if (userId) setTimeout(() => emit('charlas:focus', { userId }), 0);
   });
 
   // Si el foco cambia a una ventana mientras hay un menú abierto, ciérralo.

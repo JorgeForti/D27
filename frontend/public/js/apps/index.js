@@ -6,7 +6,9 @@
  */
 import { registerApp } from '../core/appRegistry.js';
 import { systemApp } from './system/index.js';
+import { charlasApp } from './charlas/index.js';
 
 export function registerApps() {
   registerApp(systemApp);
+  registerApp(charlasApp);
 }

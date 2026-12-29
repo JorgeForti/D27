@@ -7,7 +7,7 @@
  * - La API (/api/…) vive en otro origen (backend, puerto 3000) y nunca se
  *   cachea: los datos los gestiona la app (SQL Server y bootstrap en localStorage).
  */
-const VERSION = 'dinamic-os-alpha-26.1228.0858';
+const VERSION = 'dinamic-os-alpha-26.1229.1134';
 const CACHE = `${VERSION}-shell`;
 const INDEX_KEY = '/index.html';
 const CONFIG_KEY = '/config.js';
@@ -22,13 +22,16 @@ const PRECACHE = [
   '/css/shell.css',
   '/css/windows.css',
   '/css/system.css',
+  '/css/charlas.css',
 
   '/js/main.js',
   '/js/apps/index.js',
   '/js/apps/system/index.js',
   '/js/apps/system/admin.js',
+  '/js/apps/charlas/index.js',
   '/js/core/api.js',
   '/js/core/appRegistry.js',
+  '/js/core/charlas.js',
   '/js/core/constants.js',
   '/js/core/dialogs.js',
   '/js/core/dock.js',
@@ -49,6 +52,7 @@ const PRECACHE = [
   '/assets/icons/favicon-64.png',
   '/assets/icons/apple-touch-icon.png',
   '/assets/icons/app-sistema.svg',
+  '/assets/icons/app-charlas.svg',
   '/assets/icons/app-launchpad.svg',
   '/assets/icons/trash.svg',
   '/assets/icons/icon-192.png',

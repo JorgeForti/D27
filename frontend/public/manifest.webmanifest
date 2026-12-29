@@ -65,6 +65,19 @@
           "type": "image/svg+xml"
         }
       ]
+    },
+    {
+      "name": "Charlas",
+      "short_name": "Charlas",
+      "description": "Mensajes internos entre usuarios de Dinamic OS",
+      "url": "/?app=charlas",
+      "icons": [
+        {
+          "src": "/assets/icons/app-charlas.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
     }
   ]
 }

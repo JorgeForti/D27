@@ -1,6 +1,6 @@
 # Dinamic OS
 
-> **Versión del prototipo:** `Alpha 26.1228.0858` · Primera aplicación incluida: **SISTEMA**.
+> **Versión del prototipo:** `Alpha 26.1229.1148` · Aplicaciones incluidas: **SISTEMA** y **Charlas**.
 >
 > Escritorio multi-aplicaciones tipo macOS, instalable como PWA, con backend y frontend separados en dos módulos independientes, persistencia real en SQL Server, **plataforma multiempresa con acceso autenticado**, usuarios y accesos guardados en base de datos, y soporte de HTTP/HTTPS en local.
 
@@ -15,7 +15,7 @@ Dinamic OS es un prototipo funcional de plataforma de escritorio:
 
 Las versiones siguen el formato **`Alpha YY.MMDD.HHSS`**:
 
-| Parte | Significado | Ejemplo (`Alpha 26.1228.0858`) |
+| Parte | Significado | Ejemplo (`Alpha 26.1229.1148`) |
 | --- | --- | --- |
 | `YY` | Año con dos dígitos | `26` → 2026 |
 | `MMDD` | Mes y día con dos dígitos cada uno | `1228` → 28 de diciembre |
@@ -49,6 +49,7 @@ D27/
 │  │  ├─ users.js                  Repositorio de usuarios, accesos y sesiones (scrypt + tokens opacos)
 │  │  ├─ companies.js              Repositorio de empresas y alta transaccional con su administrador
 │  │  ├─ permissions.js            Catálogo de accesos persistido en dbo.permissions
+│  │  ├─ charlas.js                Reglas de conversaciones, mensajes e imágenes de Charlas
 │  │  ├─ security.js               Hash scrypt de claves y tokens de sesión
 │  │  ├─ errors.js                 HttpError
 │  │  ├─ tls.js                    CA local + certificado de servidor firmado (HTTPS)
@@ -67,14 +68,16 @@ D27/
 │  │  ├─ index.html
 │  │  ├─ manifest.webmanifest
 │  │  ├─ sw.js                     Service worker (precaché del shell)
-│  │  ├─ css/                      base.css, shell.css, windows.css, system.css
+│  │  ├─ css/                      base.css, shell.css, windows.css, system.css, charlas.css
 │  │  ├─ js/
 │  │  │  ├─ main.js                Arranque, salud, reinicio y atajos globales
 │  │  │  ├─ apps/index.js          Registro de aplicaciones
 │  │  │  ├─ apps/system/index.js   Aplicación SISTEMA
 │  │  │  ├─ apps/system/admin.js   Vistas y diálogos de Empresas, Usuarios y accesos, y clave
+│  │  │  ├─ apps/charlas/index.js  Aplicación Charlas (mensajería interna)
 │  │  │  └─ core/                  api, store, login, preferences, windowManager, dock,
-│  │  │                            launchpad, menubar, dialogs, pwa, toast, icons, events, utils, constants
+│  │  │                            launchpad, menubar, dialogs, pwa, toast, icons, events, utils,
+│  │  │                            constants y charlas (monitor de mensajes sin leer)
 │  │  └─ assets/                   Iconos y fondos generados localmente
 │  ├─ server/
 │  │  ├─ index.js                  createApp() + startServer() del frontend (/config.js, CSP, estáticos)
@@ -285,7 +288,7 @@ Notas:
 
 - **Fondo de pantalla** con 5 paisajes abstractos generados localmente (Sonoma, Amanecer, Bosque, Océano, Grafito) y transición suave al cambiarlos.
 - **Barra de menús**: menú de marca (Acerca de, Preferencias, Instalar, atajos…), menú de la app activa, Archivo, Ventana, Ayuda, estado de SQL Server (abre Acerca de Sistema), Centro de control y reloj en vivo.
-- **Dock**: accesos a Aplicaciones (Launchpad), apps fijadas y Papelera; tamaño pequeño/mediano/grande, posición inferior/izquierda/derecha, ampliación al pasar el cursor y ocultado automático.
+- **Dock**: accesos a Aplicaciones (Launchpad), apps fijadas y Papelera; tamaño pequeño/mediano/grande, posición inferior/izquierda/derecha, ampliación al pasar el cursor y ocultado automático. Cada app puede mostrar un **indicador** con el número de elementos pendientes (p. ej. los mensajes sin leer de Charlas).
 - **Launchpad**: buscador y cuadrícula de apps activas; se abre desde el Dock o con `Alt+L` y se cierra con `Esc`.
 - **Papelera**: utilidad del shell; muestra la notificación «La Papelera está vacía».
 - **Ventanas**: arrastrar desde la barra de título, redimensionar desde 8 tiradores, minimizar, maximizar/restaurar (luz verde) y cerrar (luz roja); foco y orden Z; tamaño/posición recordados por app en `localStorage` si `rememberWindow` está activo; se maximizan automáticamente en pantallas pequeñas (< 720 × 480). Las ventanas se limitan al área de trabajo (debajo de la barra de menús y sin tapar el Dock).
@@ -318,11 +321,57 @@ Secciones:
 
 La app mantiene la barra lateral fija y se adapta a móvil (≤ 740 px de ancho del contenedor): la navegación pasa a una barra superior horizontal y las ventanas se maximizan automáticamente.
 
+## Charlas
+
+**Charlas** es la aplicación de mensajería interna del escritorio: conversaciones 1 a 1 entre las personas de la plataforma, sin bloqueos, sin borrado de mensajes y sin permisos especiales (puede abrirla cualquier usuario autenticado, porque la app `charlas` no exige permiso en `APP_ACCESS_PERMISSIONS`).
+
+### Con quién puedes hablar
+
+| Quién envía | Con quién puede conversar |
+| --- | --- |
+| Usuario de una empresa | Los demás usuarios **activos de su misma empresa** y la **administración de plataforma**. |
+| Administración de plataforma | **Todos los usuarios activos de todas las empresas** y los demás administradores de plataforma. |
+| Cualquiera | Nunca usuarios de **otra empresa** distinta de la suya. |
+
+- Quien no es administrador ve a la administración de plataforma marcada con la etiqueta **Plataforma**.
+- Las cuentas **desactivadas** siguen en la lista con la etiqueta «Cuenta desactivada» y en modo solo lectura (historial visible, sin posibilidad de enviar).
+- Las cuentas **eliminadas** desaparecen del listado, pero sus mensajes se conservan con el nombre congelado en el momento del envío («Nombre · Cuenta eliminada»), siempre legibles.
+- **No hay bloqueo ni borrado**: la API no publica rutas de DELETE ni de bloqueo (responden `404`).
+
+### La aplicación
+
+- **Dock**: el indicador rojo de Charlas muestra el total de mensajes sin leer (sondeo cada 8 s) y se limpia al leer la conversación. Una ventana enfocada y visible marca como leídos automáticamente.
+- **Notificaciones**: cada mensaje nuevo lanza una notificación no bloqueante con el nombre del remitente, el texto (o «Ha enviado una imagen») y un botón **Abrir** que lleva directo a la conversación.
+- **Lista de conversaciones**: buscador por nombre, indicador de no leídos por persona, última actividad y etiquetas de plataforma/empresa.
+- **Hilo de mensajes**: burbujas propias (derecha) y ajenas (hora y estado «Enviado»/«Leído»), fechas agrupadas, carga incremental con «Cargar mensajes anteriores» y **borrador por conversación**.
+- **Imágenes**: adjunto desde el selector o arrastrando y soltando, vista previa antes de enviar y visor a pantalla completa (se cierra con `Esc`). Límite de **2 MB** por imagen en JPEG, PNG, GIF o WebP.
+- **Móvil**: por debajo de 560 px de ancho, la lista y el hilo ocupan la ventana por separado con botón **Volver**.
+- Envío con **Intro** (Shift+Enter añade salto de línea) y desplazamiento automático a los mensajes nuevos.
+
+### API de Charlas
+
+| Método y ruta | Descripción |
+| --- | --- |
+| `GET /api/charlas/conversations` | Conversaciones del usuario con `unreadCount`, `lastMessage` y `canSend`. Requiere sesión. |
+| `GET /api/charlas/unread` | `totalUnread` y detalle por remitente para el indicador del Dock. Requiere sesión. |
+| `GET /api/charlas/messages/:userId?afterId=` | Mensajes de la conversación en orden ascendente (paginación con `afterId`). Requiere sesión. |
+| `POST /api/charlas/messages` | Envía `{ recipientId, body?, image? }`; devuelve `201`. `body` ≤ 2000 caracteres, `image` en base64 ≤ 2 MB. |
+| `POST /api/charlas/messages/:userId/read` | Marca como leídos los mensajes recibidos de esa persona. |
+| `GET /api/charlas/messages/:id/image` | Descarga el adjunto de un mensaje; solo los participantes pueden verlo. |
+
+Límites del servidor (se envían en `limits` para que la interfaz los muestre): `maxBodyLength` 2000, `maxImageBytes` 2 097 152 (2 MB) y `imageMimeTypes` JPEG/PNG/GIF/WebP. El tipo se valida por **bytes mágicos**, no por la extensión del archivo.
+
+### Persistencia y monitor
+
+- Tabla `dbo.charlas_messages`: `sender_id`, `recipient_id`, nombres copiados (`sender_name`, `recipient_name`), `body` (≤ 2000), `image_data` (`varbinary(max)`, opcional), `image_mime`, `image_name`, `created_at`, `read_at`. Índices `IX_charlas_pair` e `IX_charlas_unread`.
+- La fila de la aplicación se siembra en `dbo.apps` (`id = 'charlas'`, ventana 980 × 660, notificaciones activas) y puede ocultarse o fijarse desde **SISTEMA › Aplicaciones**.
+- `frontend/public/js/core/charlas.js` sondea `/api/charlas/unread` mientras hay sesión (lo arranca y detiene `main.js`) y sincroniza el indicador del Dock; la ventana sondea su propio hilo cada 7 s solo mientras está abierta.
+
 ## PWA
 
 - **Manifest** (`frontend/public/manifest.webmanifest`): nombre, idioma `es`, `display: standalone`, `start_url: /`, iconos 192/512 y maskable, y accesos directos.
 - **Service Worker** (`frontend/public/sw.js`):
-  - Precaché del shell completo: **44 recursos** (HTML, CSS, JS, iconos, fondos, manifest y `/config.js`).
+  - Precaché del shell completo: **48 recursos** (HTML, CSS, JS, iconos, fondos, manifest y `/config.js`).
   - Navegaciones: red primero, con caída a `index.html` en caché.
   - Recursos estáticos: caché primero.
   - `/config.js`: red primero, con copia en caché y respuesta derivada de emergencia.
@@ -356,7 +405,7 @@ Service Worker (mismo origen :8080)         → cachea solo recursos del fronten
 - Si SQL Server no está disponible al arrancar, el servidor sigue escuchando, `/api/bootstrap` y las rutas de datos responden `503`, y un temporizador reintenta la conexión cada 5 s (también `GET /api/health` dispara un intento en segundo plano). Al conectar, el bootstrap crea la base `DinamicOS` si no existe y ejecuta `backend/sql/schema.sql` (idempotente, bloques separados por `GO`).
 - El backend **no sirve el escritorio**: cualquier ruta que no sea de la API (incluida `/index.html`) responde `404` JSON indicando que el escritorio lo sirve el módulo frontend.
 - Errores consistentes en JSON: `{ "error": { "code", "message", "details" } }` → `400 INVALID_JSON`, `401 UNAUTHENTICATED` / `INVALID_CREDENTIALS` / `SESSION_EXPIRED`, `403 FORBIDDEN` / `USER_DISABLED` / `COMPANY_DISABLED`, `404 NOT_FOUND`, `409 COMPANY_REFERENCE_TAKEN` / `COMPANY_TAX_ID_TAKEN` / `USERNAME_TAKEN`, `413 PAYLOAD_TOO_LARGE`, `422 VALIDATION_ERROR`, `503 DATABASE_UNAVAILABLE`, `500 INTERNAL_ERROR`.
-- Esquema SQL (`backend/sql/schema.sql`): tablas `dbo.companies`, `dbo.permissions`, `dbo.users` (con `company_id`), `dbo.user_permissions`, `dbo.user_sessions`, `dbo.preferences`, `dbo.apps`. Las migraciones son idempotentes para bases ya creadas.
+- Esquema SQL (`backend/sql/schema.sql`): tablas `dbo.companies`, `dbo.permissions`, `dbo.users` (con `company_id`), `dbo.user_permissions`, `dbo.user_sessions`, `dbo.preferences`, `dbo.apps` y `dbo.charlas_messages`. Las migraciones son idempotentes para bases ya creadas.
 - Seguridad: claves con hash scrypt con sal (`security.js`), tokens de sesión opacos de 32 bytes guardados como hash SHA-256 en `dbo.user_sessions`, caducidad de 12 h (`SESSION_TTL_HOURS`) y limpieza de sesiones caducadas al crear una nueva.
 
 #### API REST
@@ -384,6 +433,12 @@ Service Worker (mismo origen :8080)         → cachea solo recursos del fronten
 | `GET /api/apps/:id` | Una aplicación por `id` (`404` si no existe). Requiere `sistema.access`. |
 | `PATCH /api/apps/:id` | Actualiza ajustes de funcionamiento de la app. Requiere `sistema.apps`. `sistema` protege `enabled` y `pinnedToDock`. |
 | `POST /api/apps/:id/reset` | Restaura los ajustes de funcionamiento de la app a los valores de fábrica. Requiere `sistema.apps`. |
+| `GET /api/charlas/conversations` | Lista de conversaciones del usuario (contactos de su empresa + administración de plataforma) con no leídos y límites. Requiere sesión. |
+| `GET /api/charlas/unread` | Resumen de mensajes sin leer (`totalUnread` y detalle por remitente). Requiere sesión. |
+| `GET /api/charlas/messages/:userId` | Mensajes de una conversación (ascendentes; `?afterId=` para paginar). Requiere sesión. |
+| `POST /api/charlas/messages` | Envía un mensaje (`recipientId`, `body` ≤ 2000 caracteres e/o `image` en base64 ≤ 2 MB). Requiere sesión. `201`. |
+| `POST /api/charlas/messages/:userId/read` | Marca como leídos los mensajes recibidos de esa persona. Requiere sesión. |
+| `GET /api/charlas/messages/:id/image` | Descarga la imagen adjunta de un mensaje (solo participantes). |
 
 Ejemplos:
 
@@ -437,6 +492,7 @@ Módulos del cliente (`frontend/public/js/core/`):
 | `pwa.js` | Registro del service worker, detección de actualización, instalación y comprobación manual. |
 | `toast.js` | Notificaciones no bloqueantes con acción opcional. |
 | `icons.js` | Iconos SVG internos (sin fuentes ni CDN externos). |
+| `charlas.js` | Monitor global de mensajes sin leer de Charlas (sondeo, notificación con «Abrir» y sincronización con el indicador del Dock). |
 | `events.js`, `utils.js`, `constants.js` | Bus de eventos, utilidades (`escapeHtml`, `iconUrl`, atajos) y constantes de UI. |
 
 La aplicación SISTEMA vive en `frontend/public/js/apps/system/index.js` (vistas generales y de configuración) y `frontend/public/js/apps/system/admin.js` (Empresas, Usuarios y accesos, clave). Se registra en `frontend/public/js/apps/index.js` mediante el registro de aplicaciones (`appRegistry.js`). El registro define `id`, metadatos, `mount`, `unmount` y `iconUrl`; las ventanas se crean con `wm.openApp(id, opciones)`. `main.js` coordina el arranque, la pantalla de acceso, el cierre de sesión, la caducidad de sesión y el sondeo de salud.
@@ -466,8 +522,8 @@ npm test
 
 Ejecuta, en este orden:
 
-- **Backend** (`backend/tests/*.test.js`): 57 pruebas en 7 suites (`api.test.js` y `tls.test.js`). `api.test.js` arranca el servidor real en un puerto libre contra SQL Server, inicia sesión con la cuenta administradora inicial, restablece preferencias y SISTEMA a fábrica antes y después, y valida salud/bootstrap, versión Alpha, cabeceras y CSP de API, CORS, preferencias, aplicaciones, autenticación y sesiones (401, credenciales, `/auth/me`, `/auth/session`, logout, cambio de clave), catálogo de accesos en `dbo.permissions`, registro de empresas (validación, normalización, duplicados, transacción con administrador), aislamiento multiempresa, gestión de usuarios y accesos, protecciones del último administrador activo y autoprotección de la propia cuenta. Las empresas y usuarios de prueba se crean con prefijo `TST-…` y se eliminan al terminar. `tls.test.js` valida la CA local, la firma del certificado, la reutilización/renovación, un servidor HTTPS real y el formato `Alpha YY.MMDD.HHSS`. Requiere SQL Server disponible.
-- **Frontend** (`frontend/tests/server.test.js`): 13 pruebas en 4 suites, sin base de datos. Arranca el servidor del frontend en puertos libres y valida el escritorio (`/`, `/index.html`, `/config.js` antes del módulo), cabeceras y CSP con el origen de la API, estáticos y caché, rutas SPA y `404`, `/config.js` derivado del host/puerto/`API_URL`, manifest, service worker, versión de caché Alpha, que los 44 recursos precacheados existen, y un servidor HTTPS real con certificado autofirmado.
+- **Backend** (`backend/tests/*.test.js`): 71 pruebas en 8 suites (`api.test.js` y `tls.test.js`). `api.test.js` arranca el servidor real en un puerto libre contra SQL Server, inicia sesión con la cuenta administradora inicial, restablece preferencias y SISTEMA a fábrica antes y después, y valida salud/bootstrap, versión Alpha, cabeceras y CSP de API, CORS, preferencias, aplicaciones, autenticación y sesiones (401, credenciales, `/auth/me`, `/auth/session`, logout, cambio de clave), catálogo de accesos en `dbo.permissions`, registro de empresas (validación, normalización, duplicados, transacción con administrador), aislamiento multiempresa, gestión de usuarios y accesos, protecciones del último administrador activo y autoprotección de la propia cuenta, y **Charlas** (contactos por empresa y por plataforma, texto y lectura, validación de contenido, adjunto de imagen con acceso solo para participantes, límite de 2 MB y formato, paginación, ausencia de rutas de DELETE/bloqueo y cuentas desactivadas o eliminadas). Las empresas y usuarios de prueba se crean con prefijo `TST-…` y se eliminan al terminar. `tls.test.js` valida la CA local, la firma del certificado, la reutilización/renovación, un servidor HTTPS real y el formato `Alpha YY.MMDD.HHSS`. Requiere SQL Server disponible.
+- **Frontend** (`frontend/tests/server.test.js`): 13 pruebas en 4 suites, sin base de datos. Arranca el servidor del frontend en puertos libres y valida el escritorio (`/`, `/index.html`, `/config.js` antes del módulo), cabeceras y CSP con el origen de la API, estáticos y caché, rutas SPA y `404`, `/config.js` derivado del host/puerto/`API_URL`, manifest, service worker, versión de caché Alpha, que los 48 recursos precacheados existen, y un servidor HTTPS real con certificado autofirmado.
 
 Notas:
 
@@ -515,7 +571,8 @@ El binario de Electron no viene instalado en el repositorio; la integración est
 
 - El auto-registro público de empresas no existe: solo la administración de plataforma (`admin`) registra empresas y crea su administrador. No hay recuperación de clave por correo ni verificación en dos pasos; una persona administradora puede asignar una clave nueva desde Usuarios y accesos.
 - Las preferencias de escritorio (apariencia, fondo, Dock, reloj) son globales para toda la instalación; la gestión de usuarios y la pertenencia a empresas sí están aisladas por empresa.
-- El catálogo de accesos se siembra con cuatro permisos de SISTEMA y se guarda en `dbo.permissions`; no hay todavía una interfaz para añadir accesos nuevos (se pueden insertar en la tabla).
+- El catálogo de accesos se siembra con cuatro permisos de SISTEMA y se guarda en `dbo.permissions`; no hay todavía una interfaz para añadir accesos nuevos (se pueden insertar en la tabla). Charlas no exige permiso alguno: cualquiera con sesión iniciada puede usarla.
+- Los mensajes de Charlas no se pueden borrar ni bloquear a propósito; es una limitación de diseño del prototipo, no una omisión.
 - Los certificados locales son autofirmados (CA propia) y sirven para desarrollo/pruebas; en producción usa certificados de confianza pública o corporativa.
 - El backend no sirve el frontend y el frontend no sirve la API: son dos servidores y dos módulos independientes que se comunican por CORS.
 - No se usan fuentes externas, CDNs ni frameworks de UI; todos los iconos, fondos y estilos son locales.
@@ -524,4 +581,4 @@ El binario de Electron no viene instalado en el repositorio; la integración est
 
 ---
 
-**Dinamic OS `Alpha 26.1228.0858`** — escritorio, API, PWA, autenticación y plataforma multiempresa listos para crecer.
+**Dinamic OS `Alpha 26.1229.1148`** — escritorio, API, PWA, autenticación, plataforma multiempresa y mensajería interna (Charlas) listos para crecer.
