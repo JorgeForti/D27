@@ -29,6 +29,7 @@ import {
 import { createCompany, listCompanies } from './companies.js';
 import {
   getMessageImage,
+  getTodayMessages,
   getUnreadSummary,
   listConversations,
   listMessages,
@@ -474,6 +475,10 @@ export function createApp({ cors = config.cors, frontendUrl = config.frontendUrl
 
   app.get('/api/charlas/unread', requireAuth, async (req, res) => {
     res.json(await getUnreadSummary(req.auth.user));
+  });
+
+  app.get('/api/charlas/today', requireAuth, async (req, res) => {
+    res.json(await getTodayMessages(req.auth.user, { from: req.query.from, to: req.query.to }));
   });
 
   app.get('/api/charlas/conversations/:userId/messages', requireAuth, async (req, res) => {

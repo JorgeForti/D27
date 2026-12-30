@@ -344,6 +344,71 @@ export async function getUnreadSummary(actor) {
   return { totalUnread, items };
 }
 
+const DAILY_MESSAGE_LIMIT = 100;
+
+function parseDayBound(raw, field) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const date = new Date(String(raw));
+  if (Number.isNaN(date.getTime())) {
+    throw new ValidationError('El rango de fechas de los mensajes no es válido.', { field });
+  }
+  return date;
+}
+
+/**
+ * Mensajes del día del usuario (enviados y recibidos) para el widget del
+ * escritorio. El frontend envía `from`/`to` con los límites de su día local;
+ * si faltan, se usa el día UTC en curso. Devuelve los más recientes primero.
+ */
+export async function getTodayMessages(actor, { from, to } = {}) {
+  const now = new Date();
+  const defaultStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const defaultEnd = new Date(defaultStart.getTime() + 24 * 60 * 60 * 1000);
+  const start = parseDayBound(from, 'from') || defaultStart;
+  const end = parseDayBound(to, 'to') || defaultEnd;
+  if (start >= end) {
+    throw new ValidationError('El rango de fechas de los mensajes no es válido.', { field: 'from' });
+  }
+
+  const pool = await getPool();
+  const result = await pool
+    .request()
+    .input('me', sql.Int, actor.id)
+    .input('from', sql.DateTime2(3), start)
+    .input('to', sql.DateTime2(3), end)
+    .query(`
+      SELECT TOP (${DAILY_MESSAGE_LIMIT})
+             m.id, m.sender_id, m.recipient_id,
+             COALESCE(su.display_name, m.sender_name, N'') AS sender_name,
+             COALESCE(ru.display_name, m.recipient_name, N'') AS recipient_name,
+             m.body, m.image_mime, m.image_name, m.image_size,
+             CASE WHEN m.image_data IS NULL THEN 0 ELSE 1 END AS has_image,
+             m.created_at, m.read_at,
+             COUNT(*) OVER() AS total_count
+      FROM dbo.charlas_messages m
+      LEFT JOIN dbo.users su ON su.id = m.sender_id
+      LEFT JOIN dbo.users ru ON ru.id = m.recipient_id
+      WHERE (m.sender_id = @me OR m.recipient_id = @me)
+        AND m.created_at >= @from AND m.created_at < @to
+      ORDER BY m.created_at DESC, m.id DESC;
+    `);
+
+  const items = result.recordset.map((row) => {
+    const message = mapMessage(row, actor.id);
+    return {
+      ...message,
+      hasImage: Boolean(message.image),
+      counterpartId: message.mine ? message.recipientId : message.senderId,
+      counterpartName: message.mine ? message.recipientName : message.senderName,
+    };
+  });
+  return {
+    items,
+    total: Number(result.recordset[0]?.total_count || 0),
+    date: start.toISOString().slice(0, 10),
+  };
+}
+
 /** Historial de mensajes entre el usuario y una persona concreta. */
 export async function listMessages(actor, rawCounterpartId, { afterId, limit } = {}) {
   const counterpartId = toPositiveId(rawCounterpartId, 'La persona indicada no existe.');

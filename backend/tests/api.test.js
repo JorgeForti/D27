@@ -164,6 +164,7 @@ describe('Salud y bootstrap', () => {
     assert.equal(status, 200);
     assert.equal(body.preferences.appearance, 'auto');
     assert.equal(body.preferences.userName, 'Invitado');
+    assert.equal(body.preferences.dockMagnify, false, 'La ampliación del Dock está apagada de fábrica');
     assert.ok(Array.isArray(body.apps));
     const sistema = body.apps.find((app) => app.id === 'sistema');
     assert.ok(sistema, 'La app «sistema» debe estar sembrada');
@@ -1687,6 +1688,82 @@ describe('Charlas (mensajería interna)', () => {
     await api('POST', `/api/charlas/conversations/${temp.id}/read`, { token: st.userXToken });
   });
 
+  it('lista los mensajes del día del usuario para el widget de Charlas', async () => {
+    const mine = await sendMessage(st.userXToken, st.adminX.id, {
+      body: `${TEST_PREFIX}-HOY-1`,
+    });
+    assert.equal(mine.status, 201);
+    const reply = await sendMessage(st.adminXToken, st.userX.id, {
+      body: `${TEST_PREFIX}-HOY-2`,
+    });
+    assert.equal(reply.status, 201);
+    const outsider = await sendMessage(st.userYToken, st.adminY.id, {
+      body: `${TEST_PREFIX}-HOY-AJENO`,
+    });
+    assert.equal(outsider.status, 201);
+
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    const range = `from=${encodeURIComponent(start.toISOString())}&to=${encodeURIComponent(end.toISOString())}`;
+
+    const today = await api('GET', `/api/charlas/today?${range}`, { token: st.userXToken });
+    assert.equal(today.status, 200);
+    assert.ok(Array.isArray(today.body.items));
+    assert.ok(today.body.items.length >= 2);
+    assert.equal(today.body.total, today.body.items.length);
+    const ids = today.body.items.map((item) => item.id);
+    assert.ok(ids.includes(mine.body.message.id), 'Incluye los mensajes enviados por el usuario');
+    assert.ok(ids.includes(reply.body.message.id), 'Incluye los mensajes recibidos por el usuario');
+    assert.ok(
+      !ids.includes(outsider.body.message.id),
+      'No incluye mensajes de conversaciones ajenas',
+    );
+    assert.ok(
+      ids.indexOf(reply.body.message.id) < ids.indexOf(mine.body.message.id),
+      'Los mensajes más recientes aparecen primero',
+    );
+
+    const sent = today.body.items.find((item) => item.id === mine.body.message.id);
+    assert.equal(sent.mine, true);
+    assert.equal(sent.counterpartId, st.adminX.id);
+    assert.equal(sent.counterpartName, 'Admin Charlas X');
+    assert.equal(sent.body, `${TEST_PREFIX}-HOY-1`);
+    assert.equal(sent.hasImage, false);
+
+    const received = today.body.items.find((item) => item.id === reply.body.message.id);
+    assert.equal(received.mine, false);
+    assert.equal(received.counterpartId, st.adminX.id);
+    assert.equal(received.counterpartName, 'Admin Charlas X');
+    assert.equal(received.body, `${TEST_PREFIX}-HOY-2`);
+
+    const futureStart = new Date(end);
+    const futureEnd = new Date(end);
+    futureEnd.setDate(futureEnd.getDate() + 1);
+    const future = await api(
+      'GET',
+      `/api/charlas/today?from=${encodeURIComponent(futureStart.toISOString())}&to=${encodeURIComponent(futureEnd.toISOString())}`,
+      { token: st.userXToken },
+    );
+    assert.equal(future.status, 200);
+    assert.equal(future.body.total, 0);
+    assert.deepEqual(future.body.items, []);
+
+    const invalid = await api('GET', '/api/charlas/today?from=no-es-fecha', {
+      token: st.userXToken,
+    });
+    assert.equal(invalid.status, 422);
+    assert.equal(invalid.body.error.code, 'VALIDATION_ERROR');
+
+    const reversed = await api(
+      'GET',
+      `/api/charlas/today?from=${encodeURIComponent(end.toISOString())}&to=${encodeURIComponent(start.toISOString())}`,
+      { token: st.userXToken },
+    );
+    assert.equal(reversed.status, 422);
+  });
+
   it('la API de Charlas exige sesión iniciada', async () => {
     const conversations = await api('GET', '/api/charlas/conversations', { token: null });
     assert.equal(conversations.status, 401);
@@ -1694,6 +1771,9 @@ describe('Charlas (mensajería interna)', () => {
 
     const unread = await api('GET', '/api/charlas/unread', { token: null });
     assert.equal(unread.status, 401);
+
+    const today = await api('GET', '/api/charlas/today', { token: null });
+    assert.equal(today.status, 401);
 
     const send = await api('POST', '/api/charlas/messages', {
       token: null,
@@ -2167,6 +2247,15 @@ describe('Tareas (lista personal por usuario)', () => {
     assert.equal(during.body.overdue, before.body.overdue + 1);
     assert.equal(during.body.dueToday, before.body.dueToday + 1);
     assert.equal(during.body.completed, before.body.completed);
+    assert.ok(Array.isArray(during.body.today), 'El resumen debe incluir la lista de tareas de hoy');
+    assert.ok(
+      during.body.today.some((item) => item.id === todayTask.body.task.id && item.title === `${TEST_PREFIX}-TAR-HOY`),
+      'La tarea con fecha de hoy aparece en la lista del widget',
+    );
+    assert.ok(
+      !during.body.today.some((item) => item.id === overdueTask.body.task.id),
+      'La tarea vencida no aparece como tarea de hoy',
+    );
 
     const list = await api('GET', '/api/tareas', { token: st.userToken });
     assert.equal(list.body.counts.pending, during.body.pending);
@@ -2183,6 +2272,25 @@ describe('Tareas (lista personal por usuario)', () => {
     assert.equal(after.body.overdue, before.body.overdue);
     assert.equal(after.body.dueToday, before.body.dueToday + 1);
     assert.equal(after.body.completed, before.body.completed + 1);
+    assert.ok(
+      after.body.today.some((item) => item.id === todayTask.body.task.id),
+      'Concluir una vencida no quita la tarea de hoy del widget',
+    );
+
+    const completedToday = await api('PATCH', `/api/tareas/${todayTask.body.task.id}`, {
+      token: st.userToken,
+      body: { completed: true },
+    });
+    assert.equal(completedToday.status, 200);
+    const last = await api('GET', '/api/tareas/summary', { token: st.userToken });
+    assert.equal(last.status, 200);
+    assert.equal(last.body.pending, before.body.pending);
+    assert.equal(last.body.dueToday, before.body.dueToday);
+    assert.equal(last.body.completed, before.body.completed + 2);
+    assert.ok(
+      !last.body.today.some((item) => item.id === todayTask.body.task.id),
+      'Al concluir la tarea de hoy desaparece de la lista del widget',
+    );
 
     // El resumen es personal: la administración no ve estas tareas.
     const adminSummary = await api('GET', '/api/tareas/summary');

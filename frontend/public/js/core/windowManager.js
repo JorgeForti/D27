@@ -14,6 +14,8 @@ const SAVED_PREFIX = 'dinamic.os.window.';
 const EDGE_GAP = 8;
 const DOCK_GAP = 20; // separación del Dock respecto al borde + margen de la ventana
 const DRAG_THRESHOLD = 6;
+const TILE_GAP = 8;
+const SNAP_ZONE = 22; // franja junto al borde para encajar la ventana en mosaico
 const DOCK_HOVER_QUERY = window.matchMedia('(hover: hover) and (pointer: fine)');
 
 /** @type {Map<string, any>} */
@@ -26,6 +28,7 @@ let layerEl = null;
 let topLayerEl = null;
 let dockEl = null;
 let menubarEl = null;
+let tilePreviewEl = null;
 let initialized = false;
 let refitFrame = null;
 let resizeTimer = null;
@@ -109,7 +112,7 @@ function readSavedBounds(app) {
 
 function saveBounds(win) {
   const app = store.getApp(win.appId);
-  if (!app?.rememberWindow || win.state !== 'normal') return;
+  if (!app?.rememberWindow || win.state !== 'normal' || win.tile) return;
   try {
     localStorage.setItem(
       savedBoundsKey(win.appId),
@@ -163,6 +166,9 @@ function measureWorkArea() {
     }
   }
 
+  // El widget «Tareas de hoy» vive en una capa inferior (z-index 5) a las
+  // ventanas (z-index 10): no se reserva su columna, de modo que las ventanas
+  // maximizadas o en mosaico aprovechan todo el ancho útil de la pantalla.
   const width = Math.max(240, right - left);
   const height = Math.max(200, bottom - top);
   return {
@@ -175,6 +181,56 @@ function measureWorkArea() {
     vw,
     vh,
   };
+}
+
+function tileBounds(area, side) {
+  const half = Math.round((area.width - TILE_GAP) / 2);
+  if (side === 'left') {
+    return { x: area.x, y: area.y, width: half, height: area.height };
+  }
+  return {
+    x: area.x + half + TILE_GAP,
+    y: area.y,
+    width: area.width - half - TILE_GAP,
+    height: area.height,
+  };
+}
+
+function clearTile(win) {
+  if (!win || !win.tile) return;
+  win.tile = null;
+  win.el.classList.remove('is-tiled');
+  delete win.el.dataset.tile;
+}
+
+function hideTilePreview() {
+  if (!tilePreviewEl) return;
+  tilePreviewEl.hidden = true;
+  delete tilePreviewEl.dataset.side;
+}
+
+function showTilePreview(side) {
+  if (!tilePreviewEl) return;
+  const area = measureWorkArea();
+  const bounds = tileBounds(area, side);
+  tilePreviewEl.dataset.side = side;
+  tilePreviewEl.textContent = side === 'left' ? 'Mosaico a la izquierda' : 'Mosaico a la derecha';
+  tilePreviewEl.style.left = `${Math.round(bounds.x)}px`;
+  tilePreviewEl.style.top = `${Math.round(bounds.y)}px`;
+  tilePreviewEl.style.width = `${Math.round(bounds.width)}px`;
+  tilePreviewEl.style.height = `${Math.round(bounds.height)}px`;
+  tilePreviewEl.hidden = false;
+}
+
+function applyTiledState(win, side, area) {
+  win.tile = side;
+  win.state = 'normal';
+  win.restoreBounds = null;
+  win.restoreTile = null;
+  win.el.classList.remove('is-maximized');
+  win.el.classList.add('is-tiled');
+  win.el.dataset.tile = side;
+  return tileBounds(area, side);
 }
 
 function getWindow(id) {
@@ -216,6 +272,7 @@ function emitWindowsChanged() {
       title: win.title,
       minimized: win.minimized,
       state: win.state,
+      tile: win.tile || null,
       alwaysOnTop: win.alwaysOnTop,
     })),
   });
@@ -344,6 +401,8 @@ function createWindow(app, def, launchParams) {
     bounds: { ...initialNormalBounds },
     restoreBounds: startMaximized ? { ...initialNormalBounds } : null,
     state: startMaximized ? 'maximized' : 'normal',
+    tile: null,
+    restoreTile: null,
     minimized: false,
     closing: false,
     alwaysOnTop: Boolean(app.alwaysOnTop),
@@ -536,6 +595,67 @@ function animateBounds(win, from, to, { animate = true } = {}) {
   );
 }
 
+function applyTilePlan(plan, activeWin) {
+  if (!plan.length) return;
+  const area = measureWorkArea();
+  for (const entry of plan) {
+    const target = entry.win;
+    if (!target || target.closing || target.minimized) continue;
+    const from = { ...target.bounds };
+    stopAnimations(target);
+    target.animToken += 1;
+    const bounds = applyTiledState(target, entry.side, area);
+    animateBounds(target, from, bounds);
+  }
+  if (activeWin) {
+    activeId = activeWin.id;
+    activeWin.z = ++zCounter;
+    activeWin.el.style.zIndex = String(activeWin.z);
+  }
+  updateActiveClasses();
+  emitWindowsChanged();
+}
+
+/**
+ * Coloca una ventana en la mitad izquierda o derecha del área de trabajo.
+ * Si otra ventana ya ocupa esa mitad, se intercambian; si `partner` es true
+ * (mosaico lado a lado), la otra ventana visible se coloca en la mitad opuesta.
+ */
+function tileWindow(id, side, { partner = false } = {}) {
+  const win = getWindow(id);
+  if (!win || win.closing || win.minimized) return false;
+  if (side !== 'left' && side !== 'right') return false;
+
+  const others = visibleWindows().filter((item) => item.id !== id);
+  const opposite = side === 'left' ? 'right' : 'left';
+  const plan = [];
+
+  if (partner) {
+    const other = topmostOf(others);
+    if (!other) return false;
+    plan.push({ win, side }, { win: other, side: opposite });
+  } else {
+    const conflict = others.find((item) => item.tile === side);
+    if (conflict) plan.push({ win: conflict, side: opposite });
+    plan.push({ win, side });
+  }
+
+  applyTilePlan(plan, win);
+  return true;
+}
+
+/** Pone la ventana activa y la otra ventana visible una al lado de la otra. */
+function tileSideBySide(id) {
+  const win = getWindow(id);
+  if (!win || win.closing || win.minimized) return false;
+  const other = topmostOf(visibleWindows().filter((item) => item.id !== id));
+  if (!other) return false;
+  const side = win.tile === 'right' ? 'right' : 'left';
+  const opposite = side === 'left' ? 'right' : 'left';
+  applyTilePlan([{ win, side }, { win: other, side: opposite }], win);
+  return true;
+}
+
 function toggleMaximize(id, { animate = true } = {}) {
   const win = getWindow(id);
   if (!win || win.closing || win.minimized) return;
@@ -546,19 +666,31 @@ function toggleMaximize(id, { animate = true } = {}) {
 
   if (win.state === 'maximized') {
     const from = { ...win.bounds };
-    const target = clampBoundsToArea(
-      win.restoreBounds || computeDefaultBounds(app, area, 0),
-      area,
-      app,
-    );
+    let target;
     win.state = 'normal';
-    win.restoreBounds = null;
     win.el.classList.remove('is-maximized');
+    if (win.restoreTile) {
+      win.tile = win.restoreTile;
+      win.restoreTile = null;
+      win.el.classList.add('is-tiled');
+      win.el.dataset.tile = win.tile;
+      win.restoreBounds = null;
+      target = tileBounds(area, win.tile);
+    } else {
+      target = clampBoundsToArea(
+        win.restoreBounds || computeDefaultBounds(app, area, 0),
+        area,
+        app,
+      );
+      win.restoreBounds = null;
+    }
     animateBounds(win, from, target, { animate });
     saveBounds(win);
   } else {
     const from = { ...win.bounds };
     win.restoreBounds = { ...from };
+    win.restoreTile = win.tile || null;
+    clearTile(win);
     win.state = 'maximized';
     win.el.classList.add('is-maximized');
     animateBounds(win, from, { x: area.x, y: area.y, width: area.width, height: area.height }, { animate });
@@ -651,6 +783,8 @@ function restoreWindow(id) {
   const area = measureWorkArea();
   if (win.state === 'maximized') {
     applyBounds(win, { x: area.x, y: area.y, width: area.width, height: area.height });
+  } else if (win.tile) {
+    applyBounds(win, tileBounds(area, win.tile));
   } else {
     applyBounds(win, clampBoundsToArea(win.bounds, area, app));
   }
@@ -739,6 +873,7 @@ function minimizeApp(appId) {
 function closeAll(options = {}) {
   const list = [...windows.values()];
   for (const win of list) closeWindow(win.id, { immediate: true, ...options });
+  hideTilePreview();
   activeId = null;
   updateActiveClasses();
   emitWindowsChanged();
@@ -791,6 +926,14 @@ function startDrag(win, event) {
   let startX = event.clientX;
   let startY = event.clientY;
   let startBounds = { ...win.bounds };
+  let snapSide = null;
+
+  const updateSnapPreview = (side) => {
+    if (side === snapSide) return;
+    snapSide = side;
+    if (snapSide) showTilePreview(snapSide);
+    else hideTilePreview();
+  };
 
   if (dragging) {
     win.el.classList.add('is-dragging');
@@ -803,6 +946,7 @@ function startDrag(win, event) {
     handle.removeEventListener('pointercancel', onCancelEvent);
     win.el.classList.remove('is-dragging');
     document.body.classList.remove('is-window-dragging');
+    hideTilePreview();
     if (win.cancelInteraction === cancel) win.cancelInteraction = null;
     try {
       if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
@@ -834,6 +978,7 @@ function startDrag(win, event) {
 
       win.state = 'normal';
       win.restoreBounds = null;
+      win.restoreTile = null;
       win.el.classList.remove('is-maximized');
       applyBounds(win, { x, y, width, height });
 
@@ -847,6 +992,10 @@ function startDrag(win, event) {
       return;
     }
 
+    if (win.tile) {
+      clearTile(win);
+      win.restoreTile = null;
+    }
     const area = measureWorkArea();
     const maxX = area.x + Math.max(0, area.width - startBounds.width);
     const maxY = area.y + Math.max(0, area.height - startBounds.height);
@@ -856,12 +1005,22 @@ function startDrag(win, event) {
       width: startBounds.width,
       height: startBounds.height,
     });
+
+    const nextSnap =
+      e.clientX <= area.x + SNAP_ZONE
+        ? 'left'
+        : e.clientX >= area.x + area.width - SNAP_ZONE
+          ? 'right'
+          : null;
+    updateSnapPreview(nextSnap);
   };
 
   const onEnd = (e) => {
     if (e.pointerId !== pointerId) return;
+    const snap = snapSide;
     cleanup();
-    if (dragging) saveBounds(win);
+    if (snap) tileWindow(win.id, snap);
+    else if (dragging) saveBounds(win);
   };
 
   const onCancelEvent = (e) => {
@@ -883,6 +1042,10 @@ function startResize(win, event, dir) {
   event.preventDefault();
   event.stopPropagation();
   stopAnimations(win);
+  if (win.tile) {
+    clearTile(win);
+    win.restoreTile = null;
+  }
 
   const handle = event.currentTarget;
   const pointerId = event.pointerId;
@@ -1062,6 +1225,8 @@ function refitToWorkArea() {
     const app = store.getApp(win.appId) || defaultSizing();
     if (win.state === 'maximized') {
       applyBounds(win, { x: area.x, y: area.y, width: area.width, height: area.height });
+    } else if (win.tile) {
+      applyBounds(win, tileBounds(area, win.tile));
     } else {
       applyBounds(win, clampBoundsToArea(win.bounds, area, app));
     }
@@ -1086,6 +1251,15 @@ function initWindowManager() {
   topLayerEl = document.getElementById('windows-top-layer');
   dockEl = document.getElementById('dock');
   menubarEl = document.getElementById('menubar');
+
+  const stage = document.getElementById('desktop');
+  if (stage) {
+    tilePreviewEl = document.createElement('div');
+    tilePreviewEl.className = 'tile-preview';
+    tilePreviewEl.hidden = true;
+    tilePreviewEl.setAttribute('aria-hidden', 'true');
+    stage.appendChild(tilePreviewEl);
+  }
 
   on('apps:changed', handleAppsChanged);
   on('prefs:changed', ({ keys }) => {
@@ -1117,6 +1291,8 @@ export const wm = {
   minimizeApp,
   restoreWindow,
   toggleMaximize,
+  tileWindow,
+  tileSideBySide,
   focusWindow,
   handleDockClick,
   closeAll,

@@ -7,6 +7,7 @@
  * gestiona sus propias tareas (lo garantiza el backend).
  */
 import { api } from '../../core/api.js';
+import { on } from '../../core/events.js';
 import { store } from '../../core/store.js';
 import { refreshTareasSummary } from '../../core/tareas.js';
 import { showToast } from '../../core/toast.js';
@@ -477,6 +478,12 @@ function tareasMount(ctx) {
   };
   document.addEventListener('visibilitychange', onVisibilityChange);
 
+  // El widget de escritorio puede concluir una tarea: refrescamos la lista.
+  const offTareasChanged = on('tareas:changed', () => {
+    if (destroyed || busyIds.size > 0) return;
+    loadTasks({ silent: items.length > 0 });
+  });
+
   /* ───────────────────────────── Arranque ───────────────────────────── */
 
   if (refs.date) refs.date.value = todayIso();
@@ -494,6 +501,7 @@ function tareasMount(ctx) {
       destroyed = true;
       clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      offTareasChanged();
       if (root) root.innerHTML = '';
     },
   };

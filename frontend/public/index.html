@@ -38,7 +38,7 @@
     class="is-booting"
     data-dock-size="medium"
     data-dock-position="bottom"
-    data-dock-magnify="on"
+    data-dock-magnify="off"
     data-dock-autohide="off"
   >
     <noscript>
@@ -222,6 +222,12 @@
         <div id="windows-layer" class="windows-layer" tabindex="-1"></div>
         <div id="windows-top-layer" class="windows-layer windows-layer--top"></div>
       </main>
+
+      <!-- Widgets de escritorio: tareas y mensajes del día -->
+      <div id="desktop-widgets" class="desktop-widgets">
+        <aside id="tasks-widget" class="tasks-widget widget-slot" aria-label="Tareas de hoy" hidden></aside>
+        <aside id="charlas-widget" class="charlas-widget widget-slot" aria-label="Charlas de hoy" hidden></aside>
+      </div>
 
       <!-- Zona sensible para revelar el Dock cuando está oculto -->
       <div id="dock-reveal" class="dock-reveal" aria-hidden="true"></div>

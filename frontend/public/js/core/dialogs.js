@@ -160,6 +160,8 @@ export function showShortcutsDialog() {
     ['Mover una ventana', 'Arrastra su barra de título'],
     ['Redimensionarla', 'Arrastra cualquier borde o esquina'],
     ['Maximizar o restaurar', 'Doble clic en la barra de título'],
+    ['Poner en mosaico', 'Arrastra la ventana al borde izquierdo o derecho, o usa el menú Ventana'],
+    ['Mosaico lado a lado', 'Menú Ventana → Lado a lado con otra ventana'],
     ['Traer al frente', 'Haz clic sobre la ventana'],
   ];
   const bodyHtml = `

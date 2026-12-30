@@ -156,6 +156,7 @@ function buildMenuItems(menuId) {
   }
 
   if (menuId === 'ventana') {
+    const visibleCount = wm.getVisibleWindows().length;
     return [
       {
         label: 'Minimizar',
@@ -167,6 +168,25 @@ function buildMenuItems(menuId) {
         label: activeWindow?.state === 'maximized' ? 'Restaurar tamaño' : 'Maximizar',
         disabled: !activeWindow,
         action: () => activeWindow && wm.toggleMaximize(activeWindow.id),
+      },
+      { separator: true },
+      {
+        label: 'Mosaico a la izquierda',
+        icon: 'tileLeft',
+        disabled: !activeWindow,
+        action: () => activeWindow && wm.tileWindow(activeWindow.id, 'left'),
+      },
+      {
+        label: 'Mosaico a la derecha',
+        icon: 'tileRight',
+        disabled: !activeWindow,
+        action: () => activeWindow && wm.tileWindow(activeWindow.id, 'right'),
+      },
+      {
+        label: 'Lado a lado con otra ventana',
+        icon: 'tileLayout',
+        disabled: !activeWindow || visibleCount < 2,
+        action: () => activeWindow && wm.tileSideBySide(activeWindow.id),
       },
       { separator: true },
       {

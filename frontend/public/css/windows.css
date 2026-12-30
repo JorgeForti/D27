@@ -27,7 +27,8 @@
   box-shadow: var(--window-shadow);
   color: var(--text);
   pointer-events: auto;
-  transition: box-shadow 0.22s ease, border-color 0.22s ease;
+  opacity: 0.78;
+  transition: box-shadow 0.22s ease, border-color 0.22s ease, opacity 0.22s ease;
 }
 
 .window:focus {
@@ -37,10 +38,32 @@
 .window.is-active {
   border-color: var(--window-border-active);
   box-shadow: var(--window-shadow-active);
+  opacity: 1;
 }
 
-.window.is-maximized {
+.window.is-maximized,
+.window.is-tiled {
   border-radius: 12px;
+}
+
+/* Vista previa del mosaico al arrastrar una ventana hacia un borde lateral */
+.tile-preview {
+  position: fixed;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 78%, #ffffff 22%);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 18px 50px -20px rgba(0, 0, 0, 0.6);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  transition: left 0.12s ease, top 0.12s ease, width 0.12s ease, height 0.12s ease;
 }
 
 .window.is-minimized {

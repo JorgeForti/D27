@@ -76,8 +76,9 @@ export async function listTasks(actor) {
 }
 
 /**
- * Resumen ligero para el indicador del Dock: pendientes, concluidas y,
- * controlando la fecha, cuántas están vencidas o vencen hoy.
+ * Resumen ligero para el indicador del Dock y el widget del escritorio:
+ * pendientes, concluidas, cuántas están vencidas o vencen hoy y la lista de
+ * tareas pendientes con fecha de hoy (en orden de registro descendente).
  */
 export async function getTaskSummary(actor) {
   const pool = await getPool();
@@ -92,14 +93,29 @@ export async function getTaskSummary(actor) {
              COALESCE(SUM(CASE WHEN completed = 0 AND due_date = CONVERT(date, GETDATE()) THEN 1 ELSE 0 END), 0) AS due_today
       FROM dbo.tasks
       WHERE user_id = @userId;
+
+      SELECT t.id, t.title, t.description,
+             CONVERT(char(10), t.due_date, 23) AS due_date
+      FROM dbo.tasks t
+      WHERE t.user_id = @userId
+        AND t.completed = 0
+        AND t.due_date = CONVERT(date, GETDATE())
+      ORDER BY t.id DESC;
     `);
-  const row = result.recordset[0] || {};
+  const row = result.recordsets[0]?.[0] || {};
+  const todayRows = result.recordsets[1] || [];
   return {
     total: Number(row.total || 0),
     pending: Number(row.pending || 0),
     completed: Number(row.completed || 0),
     overdue: Number(row.overdue || 0),
     dueToday: Number(row.due_today || 0),
+    today: todayRows.map((item) => ({
+      id: Number(item.id),
+      title: item.title || '',
+      description: item.description || '',
+      dueDate: String(item.due_date || '').slice(0, 10),
+    })),
   };
 }
 

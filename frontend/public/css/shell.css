@@ -851,7 +851,7 @@ body[data-dock-position='right'] .dock-running-dot {
   transform: translateY(-50%);
 }
 
-/* Indicador de mensajes sin leer (Charlas) */
+/* Indicador rojo del Dock (Charlas sin leer / Tareas pendientes) */
 
 .dock-badge {
   position: absolute;

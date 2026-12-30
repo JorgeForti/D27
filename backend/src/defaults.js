@@ -9,7 +9,7 @@ export const DEFAULT_PREFERENCES = Object.freeze({
   wallpaper: 'sonoma',
   dockSize: 'medium',
   dockPosition: 'bottom',
-  dockMagnify: true,
+  dockMagnify: false,
   dockAutoHide: false,
   reduceMotion: false,
   reduceTransparency: false,

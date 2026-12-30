@@ -12,7 +12,7 @@ BEGIN
         wallpaper           NVARCHAR(24)    NOT NULL CONSTRAINT DF_settings_wallpaper DEFAULT N'sonoma',
         dock_size           NVARCHAR(10)    NOT NULL CONSTRAINT DF_settings_dock_size DEFAULT N'medium',
         dock_position       NVARCHAR(10)    NOT NULL CONSTRAINT DF_settings_dock_position DEFAULT N'bottom',
-        dock_magnify        BIT             NOT NULL CONSTRAINT DF_settings_dock_magnify DEFAULT 1,
+        dock_magnify        BIT             NOT NULL CONSTRAINT DF_settings_dock_magnify DEFAULT 0,
         dock_auto_hide      BIT             NOT NULL CONSTRAINT DF_settings_dock_auto_hide DEFAULT 0,
         reduce_motion       BIT             NOT NULL CONSTRAINT DF_settings_reduce_motion DEFAULT 0,
         reduce_transparency BIT             NOT NULL CONSTRAINT DF_settings_reduce_transparency DEFAULT 0,
@@ -444,5 +444,41 @@ BEGIN
         updated_at = SYSUTCDATETIME()
     WHERE id IN (N'sistema', N'tareas');
     INSERT INTO dbo.schema_migrations (id) VALUES (N'20261230-autostart-tareas');
+END;
+GO
+
+-- ───────────────────────────── Zoom del Dock apagado por defecto ─────────────────────────────
+-- Migración única: la ampliación de iconos al pasar el cursor queda apagada
+-- de fábrica. La marca evita volver a imponerlo si luego se activa a mano.
+IF EXISTS (
+    SELECT 1
+    FROM sys.default_constraints dc
+    JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+    WHERE dc.parent_object_id = OBJECT_ID(N'dbo.system_settings')
+      AND c.name = N'dock_magnify'
+      AND dc.definition NOT IN (N'((0))', N'(0)')
+)
+BEGIN
+    DECLARE @dock_magnify_default sysname;
+    DECLARE @dock_magnify_sql NVARCHAR(400);
+    SELECT @dock_magnify_default = dc.name
+    FROM sys.default_constraints dc
+    JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+    WHERE dc.parent_object_id = OBJECT_ID(N'dbo.system_settings')
+      AND c.name = N'dock_magnify';
+    SET @dock_magnify_sql =
+        N'ALTER TABLE dbo.system_settings DROP CONSTRAINT ' + QUOTENAME(@dock_magnify_default);
+    EXEC sp_executesql @dock_magnify_sql;
+    ALTER TABLE dbo.system_settings
+        ADD CONSTRAINT DF_settings_dock_magnify DEFAULT 0 FOR dock_magnify;
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM dbo.schema_migrations WHERE id = N'20261230-dock-magnify-off')
+BEGIN
+    UPDATE dbo.system_settings
+    SET dock_magnify = 0, updated_at = SYSUTCDATETIME()
+    WHERE id = 1;
+    INSERT INTO dbo.schema_migrations (id) VALUES (N'20261230-dock-magnify-off');
 END;
 GO

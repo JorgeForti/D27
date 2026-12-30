@@ -251,6 +251,13 @@ export const api = {
   // Charlas (mensajería interna)
   charlasConversations: () => request('/charlas/conversations'),
   charlasUnread: () => request('/charlas/unread', { timeout: 8000 }),
+  charlasToday: ({ from, to } = {}) => {
+    const params = new URLSearchParams();
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    const query = params.toString();
+    return request(`/charlas/today${query ? `?${query}` : ''}`, { timeout: 8000 });
+  },
   charlasMessages: (userId, { afterId, limit } = {}) => {
     const params = new URLSearchParams();
     if (afterId !== undefined && afterId !== null) params.set('afterId', String(afterId));

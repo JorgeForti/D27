@@ -1,6 +1,6 @@
 # Dinamic OS
 
-> **Versión del prototipo:** `Alpha 26.1230.0949` · Aplicaciones incluidas: **SISTEMA**, **Charlas**, **Noticias** y **Tareas**.
+> **Versión del prototipo:** `Alpha 26.1230.1058` · Aplicaciones incluidas: **SISTEMA**, **Charlas**, **Noticias** y **Tareas**.
 >
 > Escritorio multi-aplicaciones tipo macOS, instalable como PWA, con backend y frontend separados en dos módulos independientes, persistencia real en SQL Server, **plataforma multiempresa con acceso autenticado**, usuarios y accesos guardados en base de datos, y soporte de HTTP/HTTPS en local.
 
@@ -15,11 +15,11 @@ Dinamic OS es un prototipo funcional de plataforma de escritorio:
 
 Las versiones siguen el formato **`Alpha YY.MMDD.HHSS`**:
 
-| Parte | Significado | Ejemplo (`Alpha 26.1230.0949`) |
+| Parte | Significado | Ejemplo (`Alpha 26.1230.1058`) |
 | --- | --- | --- |
 | `YY` | Año con dos dígitos | `26` → 2026 |
 | `MMDD` | Mes y día con dos dígitos cada uno | `1230` → 30 de diciembre |
-| `HHSS` | Hora (formato 24 h) y segundos | `0949` → 09 h y 49 s |
+| `HHSS` | Hora (formato 24 h) y segundos | `1058` → 10 h y 58 s |
 
 - La fuente de verdad es el archivo `VERSION` en la raíz del repositorio. El backend y el frontend lo leen al arrancar (`backend/src/version.js`, `frontend/server/version.js`).
 - `npm run version` genera una versión nueva con la fecha y hora local actuales y la sincroniza en `VERSION`, los tres `package.json`, `package-lock.json` y el nombre de la caché del service worker (`frontend/public/sw.js`).
@@ -81,7 +81,9 @@ D27/
 │  │  │  ├─ apps/tareas/index.js   Aplicación Tareas (lista personal de tareas pendientes)
 │  │  │  └─ core/                  api, store, login, preferences, windowManager, dock,
 │  │  │                            launchpad, menubar, dialogs, pwa, toast, icons, events, utils,
-│  │  │                            constants y charlas (monitor de mensajes sin leer)
+│  │  │                            constants, charlas (monitor de mensajes sin leer y de hoy),
+│  │  │                            tareas (monitor de pendientes), tasksWidget (widget «Tareas
+│  │  │                            de hoy») y charlasWidget (widget «Charlas de hoy»)
 │  │  └─ assets/                   Iconos y fondos generados localmente
 │  ├─ server/
 │  │  ├─ index.js                  createApp() + startServer() del frontend (/config.js, CSP, estáticos)
@@ -292,9 +294,13 @@ Notas:
 
 - **Fondo de pantalla** con 5 paisajes abstractos generados localmente (Sonoma, Amanecer, Bosque, Océano, Grafito) y transición suave al cambiarlos.
 - **Barra de menús**: menú de marca (Acerca de, Preferencias, Instalar, atajos…), menú de la app activa, Archivo, Ventana, Ayuda, estado de SQL Server (abre Acerca de Sistema), Centro de control y reloj en vivo.
-- **Dock**: accesos a Aplicaciones (Launchpad) y apps fijadas, en el orden **Charlas → Noticias → Tareas → Sistema** (según el orden de `dbo.apps`); tamaño pequeño/mediano/grande, posición inferior/izquierda/derecha, ampliación al pasar el cursor y ocultado automático. Cada app puede mostrar un **indicador** con el número de elementos pendientes (p. ej. los mensajes sin leer de Charlas). Las apps no accesibles para la cuenta (como SISTEMA sin `sistema.access`) no se muestran en el Dock.
+- **Dock**: accesos a Aplicaciones (Launchpad) y apps fijadas, en el orden **Charlas → Noticias → Tareas → Sistema** (según el orden de `dbo.apps`); tamaño pequeño/mediano/grande, posición inferior/izquierda/derecha, ampliación al pasar el cursor (apagada por defecto; se activa desde SISTEMA o el Centro de control) y ocultado automático. Cada app puede mostrar un **indicador** con el número de elementos pendientes (p. ej. los mensajes sin leer de Charlas). Las apps no accesibles para la cuenta (como SISTEMA sin `sistema.access`) no se muestran en el Dock.
 - **Launchpad**: buscador y cuadrícula de apps activas; se abre desde el Dock o con `Alt+L` y se cierra con `Esc`.
-- **Ventanas**: arrastrar desde la barra de título, redimensionar desde 8 tiradores, minimizar, maximizar/restaurar (luz verde) y cerrar (luz roja); foco y orden Z; tamaño/posición recordados por app en `localStorage` si `rememberWindow` está activo; se maximizan automáticamente en pantallas pequeñas (< 720 × 480). Las ventanas se limitan al área de trabajo (debajo de la barra de menús y sin tapar el Dock).
+- **Ventanas**: arrastrar desde la barra de título, redimensionar desde 8 tiradores, minimizar, maximizar/restaurar (luz verde) y cerrar (luz roja); foco y orden Z; tamaño/posición recordados por app en `localStorage` si `rememberWindow` está activo; se maximizan automáticamente en pantallas pequeñas (< 720 × 480). Las ventanas se limitan al área de trabajo (debajo de la barra de menús, sin tapar el Dock). Los widgets «Tareas de hoy» y «Charlas de hoy» quedan en una capa inferior a las ventanas: pueden verse cuando no hay ventanas encima y, al maximizar o poner ventanas en mosaico, éstas aprovechan todo el ancho de la pantalla.
+- **Opacidad por foco**: la ventana activa se muestra al 100 % y las ventanas en segundo plano se atenúan (78 % de opacidad) para destacar la que está en uso, con una transición suave.
+- **Mosaico de ventanas**: desde **Ventana** se puede enviar la ventana activa al **mosaico a la izquierda** o **a la derecha**, o ponerla **lado a lado con otra ventana** (la activa y la visible más reciente ocupan las dos mitades del área útil). También se encaja arrastrando la ventana al borde izquierdo o derecho, con una vista previa de la mitad; si otra ventana ya ocupaba esa mitad, se intercambian. Las mitades se recalculan al redimensionar la ventana del navegador y una ventana en mosaico puede maximizarse y volver a su mitad al restaurarse.
+- **Widget «Tareas de hoy»**: panel fijo en el lado derecho del escritorio, por debajo de la capa de ventanas (las ventanas pueden cubrirlo y usarlo como fondo al ocupar todo el ancho en mosaico), con las tareas pendientes con fecha de hoy del usuario (título, descripción y contador), botones **Nueva tarea** y **Abrir** y casilla para concluir directamente cada tarea. Solo se muestra cuando hay tareas pendientes para hoy (o un error con reintento): al quedarse sin tareas se cierra y desaparece, y vuelve a aparecer en cuanto se crea una. Se alimenta del mismo monitor global que la esfera roja del Dock (`core/tareas.js`), por lo que se actualiza al instante y comparte los datos sin sondeos adicionales; la app Tareas refresca su lista cuando el widget concluye una tarea.
+- **Widget «Charlas de hoy»**: panel en la misma columna derecha (se apila encima o debajo del de Tareas y ambos se reparten la altura cuando coexisten), también por debajo de la capa de ventanas. Muestra los mensajes del día del usuario (enviados y recibidos, del más reciente al más antiguo) con remitente o destino, hora, texto o indicador de imagen y contador; al pulsar un mensaje abre esa conversación en Charlas, y ofrece **Actualizar** y **Abrir**. Se oculta cuando no hay mensajes hoy y se alimenta del monitor global de Charlas (`core/charlas.js`), que consulta `/api/charlas/today` con los límites del día local.
 - **Centro de control**: cuenta con sesión, botón **Cerrar sesión**, apariencia, toggles de Dock/efectos/reloj, cambio rápido de fondo y acceso a los ajustes de SISTEMA (los controles de apariencia se bloquean si la cuenta no tiene `sistema.preferences`).
 - **Notificaciones** (toasts) con título, mensaje, icono, cierre y acción opcional (p. ej. «Actualizar» cuando hay una versión nueva de la PWA).
 - **Atajos** con `Alt`/`⌥` + código de tecla (independientes de la distribución del teclado):
@@ -316,7 +322,7 @@ Secciones:
 
 1. **General**: datos de la cuenta con sesión (nombre, usuario, empresa, rol), **Cambiar clave…** (exige la clave actual y cierra las demás sesiones), **Cerrar sesión**, formato de reloj (24 h y segundos) y **Reiniciar escritorio** (cierra las ventanas y reabre las apps con `autoStart`).
 2. **Apariencia** (`sistema.preferences`): modo Automático/Claro/Oscuro, color de acento (6 opciones), fondo de pantalla (5 opciones), reducir transparencia y reducir movimiento.
-3. **Escritorio y Dock** (`sistema.preferences`): posición del Dock (inferior/izquierda/derecha), tamaño (pequeño/mediano/grande), ampliación al pasar el cursor, ocultar automáticamente y vista previa del reloj.
+3. **Escritorio y Dock** (`sistema.preferences`): posición del Dock (inferior/izquierda/derecha), tamaño (pequeño/mediano/grande), ampliación al pasar el cursor (apagada de fábrica), ocultar automáticamente y vista previa del reloj.
 4. **Empresas** (solo administración de plataforma): listado de empresas registradas con datos de ubicación, comunicación, identificación fiscal, información general y recuento de usuarios; botón **Registrar empresa** con el formulario completo y la cuenta administradora inicial.
 5. **Usuarios y accesos** (`sistema.users`): resumen de usuarios, listado con rol, estado, empresa, accesos y último acceso; botones para crear, editar y eliminar usuarios (con selección de empresa si eres administración de plataforma, rol de administrador, cuenta activa y lista de accesos leída de `dbo.permissions`); catálogo de accesos disponibles al final.
 6. **Aplicaciones** (`sistema.apps`): lista de apps instaladas y, para la seleccionada, ajustes de funcionamiento (activa, mostrar en el Dock, inicio automático, siempre por encima, recordar ventana, permitir varias ventanas, tamaño predeterminado, notificaciones, notificación de prueba y restaurar valores de fábrica). De fábrica solo **Tareas** tiene activado el inicio automático; SISTEMA no. En `sistema`, `enabled` y `pinnedToDock` están protegidos: la interfaz los muestra bloqueados y el backend rechaza cambiarlos con `422 VALIDATION_ERROR`.
@@ -357,6 +363,7 @@ La app mantiene la barra lateral fija y se adapta a móvil (≤ 740 px de ancho 
 | --- | --- |
 | `GET /api/charlas/conversations` | Conversaciones del usuario con `unreadCount`, `lastMessage` y `canSend`. Requiere sesión. |
 | `GET /api/charlas/unread` | `totalUnread` y detalle por remitente para el indicador del Dock. Requiere sesión. |
+| `GET /api/charlas/today?from=&to=` | Mensajes del día del usuario (enviados y recibidos, más recientes primero) con remitente/destino, texto, indicador de imagen y total, para el widget «Charlas de hoy». `from`/`to` son los límites ISO del día local; si se omiten se usa el día UTC. Requiere sesión. |
 | `GET /api/charlas/messages/:userId?afterId=` | Mensajes de la conversación en orden ascendente (paginación con `afterId`). Requiere sesión. |
 | `POST /api/charlas/messages` | Envía `{ recipientId, body?, image? }`; devuelve `201`. `body` ≤ 2000 caracteres, `image` en base64 ≤ 2 MB. |
 | `POST /api/charlas/messages/:userId/read` | Marca como leídos los mensajes recibidos de esa persona. |
@@ -405,6 +412,7 @@ Límites del servidor (se envían en `limits` para que la interfaz los muestre):
 - **Lista**: las tareas pendientes se ordenan por fecha ascendente (las más próximas primero) y las **concluidas quedan siempre al final**, bajo un separador «Concluidas», tachadas y con un color tenue que no compite visualmente con lo pendiente.
 - **Inicio automático**: Tareas es la aplicación que arranca automáticamente al iniciar sesión o reiniciar el escritorio (`autoStart: true`); SISTEMA y las demás apps no lo hacen por defecto (`autoStart: false`). Se puede cambiar desde **SISTEMA › Aplicaciones**.
 - **Indicador del Dock**: igual que los mensajes sin leer de Charlas, la app Tareas muestra una esfera roja con el número de tareas pendientes. Un monitor global (`core/tareas.js`) sondea `/api/tareas/summary` cada 15 s (y al enfocar, volver a la ventana o recuperar conexión), controla las fechas (vencidas y para hoy) para el texto accesible del Dock y se actualiza al instante al crear, concluir o reabrir una tarea.
+- **Widget «Tareas de hoy»**: en el lado derecho del escritorio muestra la lista de tareas pendientes con fecha de hoy (con su descripción), el contador del día y accesos para crear una tarea, abrir la app o concluir cada tarea desde la propia casilla. Se oculta automáticamente cuando no hay tareas para hoy (y reaparece al crear la primera); comparte el monitor global con el indicador del Dock y se oculta en pantallas estrechas (≤ 900 px) o bajas (≤ 520 px) para no restar espacio útil.
 - **Concluir y reabrir**: la casilla de cada tarea la marca como concluida (registra `completedAt`) o la devuelve a pendiente (limpia `completedAt` y la recoloca según su fecha). La lista se actualiza cada 20 s, al volver a la ventana y con el botón **Actualizar**.
 - **Persistencia**: las tareas no se pueden editar ni eliminar desde la interfaz; sólo crear, concluir y reabrir.
 
@@ -413,7 +421,7 @@ Límites del servidor (se envían en `limits` para que la interfaz los muestre):
 | Método y ruta | Descripción |
 | --- | --- |
 | `GET /api/tareas` | Lista las tareas del usuario autenticado (pendientes por fecha y concluidas al final) con `counts`. |
-| `GET /api/tareas/summary` | Resumen ligero para el indicador del Dock: `total`, `pending`, `completed`, `overdue` y `dueToday`. |
+| `GET /api/tareas/summary` | Resumen ligero para el indicador del Dock y el widget: `total`, `pending`, `completed`, `overdue`, `dueToday` y `today` (tareas pendientes con fecha de hoy: `id`, `title`, `description`, `dueDate`). |
 | `POST /api/tareas` | Crea una tarea `{ title, description?, dueDate }` (`dueDate` en `AAAA-MM-DD`); devuelve `201` con `{ task }`. |
 | `PATCH /api/tareas/:id` | Cambia el estado `{ completed: boolean }`; devuelve `{ task }`. Una tarea ajena o inexistente responde `404`. |
 
@@ -426,7 +434,7 @@ Límites del servidor (se envían en `limits` para que la interfaz los muestre):
 
 - **Manifest** (`frontend/public/manifest.webmanifest`): nombre, idioma `es`, `display: standalone`, `start_url: /`, iconos 192/512 y maskable, y accesos directos.
 - **Service Worker** (`frontend/public/sw.js`):
-  - Precaché del shell completo: **54 recursos** (HTML, CSS, JS, iconos, fondos, manifest y `/config.js`).
+  - Precaché del shell completo: **56 recursos** (HTML, CSS, JS, iconos, fondos, manifest y `/config.js`).
   - Navegaciones: red primero, con caída a `index.html` en caché.
   - Recursos estáticos: caché primero.
   - `/config.js`: red primero, con copia en caché y respuesta derivada de emergencia.
@@ -498,7 +506,8 @@ Service Worker (mismo origen :8080)         → cachea solo recursos del fronten
 | `POST /api/noticias` | Publica una noticia (`title`, `body` ≤ 4000 e/`image` en base64 ≤ 2 MB) y envía el aviso automático por Charlas a todos los usuarios activos. Solo administración de plataforma (`201`). |
 | `GET /api/noticias/:id/image` | Descarga la imagen de una noticia. Requiere sesión. |
 | `GET /api/tareas` | Lista las tareas del usuario autenticado con `counts`. Requiere sesión. |
-| `GET /api/tareas/summary` | Resumen ligero para el indicador del Dock (`pending`, `overdue`, `dueToday`…). Requiere sesión. |
+| `GET /api/charlas/today` | Mensajes del día del usuario para el widget «Charlas de hoy» (`from`/`to` opcionales). Requiere sesión. |
+| `GET /api/tareas/summary` | Resumen ligero para el indicador del Dock y el widget (`pending`, `overdue`, `dueToday` y la lista `today`). Requiere sesión. |
 | `POST /api/tareas` | Crea una tarea personal (`title`, `description` ≤ 1000, `dueDate` en `AAAA-MM-DD`). Requiere sesión (`201`). |
 | `PATCH /api/tareas/:id` | Marca o desmarca una tarea propia como concluida (`{ completed }`). Requiere sesión. |
 
@@ -525,7 +534,7 @@ curl -X PATCH http://localhost:3000/api/preferences \
   -d '{"accent":"purple","clock24":false}'
 ```
 
-Preferencias (`backend/src/defaults.js`): `appearance`, `accent`, `wallpaper`, `dockSize`, `dockPosition`, `dockMagnify`, `dockAutoHide`, `reduceMotion`, `reduceTransparency`, `clock24`, `showSeconds`, `userName`. Cualquier clave desconocida, tipo incorrecto o valor fuera de rango devuelve `422 VALIDATION_ERROR` y no altera lo guardado.
+Preferencias (`backend/src/defaults.js`): `appearance`, `accent`, `wallpaper`, `dockSize`, `dockPosition`, `dockMagnify` (por defecto `false`; los valores existentes se migran a apagado una sola vez), `dockAutoHide`, `reduceMotion`, `reduceTransparency`, `clock24`, `showSeconds`, `userName`. Cualquier clave desconocida, tipo incorrecto o valor fuera de rango devuelve `422 VALIDATION_ERROR` y no altera lo guardado.
 
 ### Frontend (`frontend/server` + `frontend/public`)
 
@@ -546,7 +555,7 @@ Módulos del cliente (`frontend/public/js/core/`):
 | `store.js` | Estado global de la sesión (usuario, permisos, apps, preferencias); `hasPermission()` y `canAccessApp()`; bootstrap online o desde caché por usuario solo ante error de red; mutaciones optimistas con tokens por clave, rollback y emisión de eventos; caché en `localStorage` (`dinamic.os.bootstrap.v2`). |
 | `login.js` | Pantalla de acceso: formulario, mostrar/ocultar clave, estados de carga y avisos. |
 | `preferences.js` | Aplica preferencias al DOM (`data-theme`, `data-accent`, fondos, Dock) y escucha eventos. |
-| `windowManager.js` | Ventanas: geometría, arrastre/redimensionado con pointer capture, foco, maximizar, minimizar, cerrar, persistencia de límites. |
+| `windowManager.js` | Ventanas: geometría, arrastre/redimensionado con pointer capture, foco, maximizar, minimizar, cerrar, mosaico (izquierda/derecha, lado a lado y encaje al arrastrar a los bordes con vista previa), área útil que reserva el Dock (el widget queda debajo de las ventanas), persistencia de límites. |
 | `dock.js` | Dock dinámico según apps fijadas y preferencias; tooltips, indicador de app en ejecución y revelado con autoocultado. |
 | `launchpad.js` | Launchpad con búsqueda, navegación por teclado y apertura de apps. |
 | `menubar.js` | Menús desplegables, reloj, estado de BD y Centro de control. |
@@ -554,8 +563,10 @@ Módulos del cliente (`frontend/public/js/core/`):
 | `pwa.js` | Registro del service worker, detección de actualización, instalación y comprobación manual. |
 | `toast.js` | Notificaciones no bloqueantes con acción opcional. |
 | `icons.js` | Iconos SVG internos (sin fuentes ni CDN externos). |
-| `charlas.js` | Monitor global de mensajes sin leer de Charlas (sondeo, notificación con «Abrir» y sincronización con el indicador del Dock). |
-| `tareas.js` | Monitor global de tareas pendientes (sondeo, control de vencidas/para hoy y sincronización con el indicador rojo del Dock). |
+| `charlas.js` | Monitor global de Charlas: mensajes sin leer (sondeo, notificación con «Abrir» y sincronización con el indicador del Dock) y mensajes de hoy para el widget (consulta `/api/charlas/today` con el rango del día local). |
+| `tareas.js` | Monitor global de tareas pendientes (sondeo, control de vencidas/para hoy, lista de tareas de hoy y sincronización con el indicador rojo del Dock y el widget). |
+| `tasksWidget.js` | Widget de escritorio «Tareas de hoy»: lista del día, contador, estado de error con reintento, crear/abrir Tareas y concluir tareas desde el escritorio; se oculta si no hay tareas para hoy. |
+| `charlasWidget.js` | Widget de escritorio «Charlas de hoy»: mensajes del día con remitente/hora/texto o imagen, contador, actualizar/abrir Charlas y salto directo a la conversación; se oculta si no hay mensajes hoy. |
 | `events.js`, `utils.js`, `constants.js` | Bus de eventos, utilidades (`escapeHtml`, `iconUrl`, atajos) y constantes de UI. |
 
 La aplicación SISTEMA vive en `frontend/public/js/apps/system/index.js` (vistas generales y de configuración) y `frontend/public/js/apps/system/admin.js` (Empresas, Usuarios y accesos, clave). Se registra en `frontend/public/js/apps/index.js` mediante el registro de aplicaciones (`appRegistry.js`). El registro define `id`, metadatos, `mount`, `unmount` y `iconUrl`; las ventanas se crean con `wm.openApp(id, opciones)`. `main.js` coordina el arranque, la pantalla de acceso, el cierre de sesión, la caducidad de sesión y el sondeo de salud.
@@ -585,8 +596,8 @@ npm test
 
 Ejecuta, en este orden:
 
-- **Backend** (`backend/tests/*.test.js`): 81 pruebas en 10 suites (`api.test.js` y `tls.test.js`). `api.test.js` arranca el servidor real en un puerto libre contra SQL Server, inicia sesión con la cuenta administradora inicial, restablece preferencias y SISTEMA a fábrica antes y después, y valida salud/bootstrap, versión Alpha, cabeceras y CSP de API, CORS, preferencias, aplicaciones, autenticación y sesiones (401, credenciales, `/auth/me`, `/auth/session`, logout, cambio de clave), catálogo de accesos en `dbo.permissions`, registro de empresas (validación, normalización, duplicados, transacción con administrador), aislamiento multiempresa, gestión de usuarios y accesos, protecciones del último administrador activo y autoprotección de la propia cuenta, **Charlas** (contactos por empresa y por plataforma, texto y lectura, validación de contenido, adjunto de imagen con acceso solo para participantes, límite de 2 MB y formato, paginación, ausencia de rutas de DELETE/bloqueo y cuentas desactivadas o eliminadas) y **Noticias** (app sembrada y orden del Dock, solo administración publica, validación de título/mensaje/imagen, imagen accesible con sesión, aviso automático por Charlas a los usuarios activos y límite de 2 MB), y **Tareas** (app sembrada y orden del Dock, sesión obligatoria, validación de nombre/fecha/descripción, aislamiento entre usuarios, orden de pendientes por fecha y concluidas al final, concluir y reabrir, y resumen de pendientes/vencidas/para hoy para el indicador del Dock). Las empresas y usuarios de prueba se crean con prefijo `TST-…` y sus noticias, tareas y mensajes se eliminan al terminar. Las pruebas validan también que el inicio automático de fábrica corresponde a Tareas y no a SISTEMA. `tls.test.js` valida la CA local, la firma del certificado, la reutilización/renovación, un servidor HTTPS real y el formato `Alpha YY.MMDD.HHSS`. Requiere SQL Server disponible.
-- **Frontend** (`frontend/tests/server.test.js`): 13 pruebas en 4 suites, sin base de datos. Arranca el servidor del frontend en puertos libres y valida el escritorio (`/`, `/index.html`, `/config.js` antes del módulo), cabeceras y CSP con el origen de la API, estáticos y caché, rutas SPA y `404`, `/config.js` derivado del host/puerto/`API_URL`, manifest, service worker, versión de caché Alpha, que los 54 recursos precacheados existen, y un servidor HTTPS real con certificado autofirmado.
+- **Backend** (`backend/tests/*.test.js`): 82 pruebas en 10 suites (`api.test.js` y `tls.test.js`). `api.test.js` arranca el servidor real en un puerto libre contra SQL Server, inicia sesión con la cuenta administradora inicial, restablece preferencias y SISTEMA a fábrica antes y después, y valida salud/bootstrap, versión Alpha, cabeceras y CSP de API, CORS, preferencias, aplicaciones, autenticación y sesiones (401, credenciales, `/auth/me`, `/auth/session`, logout, cambio de clave), catálogo de accesos en `dbo.permissions`, registro de empresas (validación, normalización, duplicados, transacción con administrador), aislamiento multiempresa, gestión de usuarios y accesos, protecciones del último administrador activo y autoprotección de la propia cuenta, **Charlas** (contactos por empresa y por plataforma, texto y lectura, validación de contenido, adjunto de imagen con acceso solo para participantes, límite de 2 MB y formato, paginación, ausencia de rutas de DELETE/bloqueo y cuentas desactivadas o eliminadas) y **Noticias** (app sembrada y orden del Dock, solo administración publica, validación de título/mensaje/imagen, imagen accesible con sesión, aviso automático por Charlas a los usuarios activos y límite de 2 MB), y **Tareas** (app sembrada y orden del Dock, sesión obligatoria, validación de nombre/fecha/descripción, aislamiento entre usuarios, orden de pendientes por fecha y concluidas al final, concluir y reabrir, y resumen de pendientes/vencidas/para hoy para el indicador del Dock y la lista `today` del widget). Las empresas y usuarios de prueba se crean con prefijo `TST-…` y sus noticias, tareas y mensajes se eliminan al terminar. Las pruebas validan también que el inicio automático de fábrica corresponde a Tareas y no a SISTEMA, que la ampliación del Dock está apagada de fábrica y que `/api/charlas/today` filtra por día y solo devuelve mensajes propios. `tls.test.js` valida la CA local, la firma del certificado, la reutilización/renovación, un servidor HTTPS real y el formato `Alpha YY.MMDD.HHSS`. Requiere SQL Server disponible.
+- **Frontend** (`frontend/tests/server.test.js`): 13 pruebas en 4 suites, sin base de datos. Arranca el servidor del frontend en puertos libres y valida el escritorio (`/`, `/index.html`, `/config.js` antes del módulo), cabeceras y CSP con el origen de la API, estáticos y caché, rutas SPA y `404`, `/config.js` derivado del host/puerto/`API_URL`, manifest, service worker, versión de caché Alpha, que los 56 recursos precacheados existen, y un servidor HTTPS real con certificado autofirmado.
 
 Notas:
 
@@ -644,4 +655,4 @@ El binario de Electron no viene instalado en el repositorio; la integración est
 
 ---
 
-**Dinamic OS `Alpha 26.1230.0949`** — escritorio, API, PWA, autenticación, plataforma multiempresa, mensajería interna (Charlas), noticias de la plataforma y tareas personales listos para crecer.
+**Dinamic OS `Alpha 26.1230.1058`** — escritorio, API, PWA, autenticación, plataforma multiempresa, mensajería interna (Charlas), noticias de la plataforma y tareas personales listos para crecer.

@@ -15,6 +15,8 @@ const EMPTY_STATE = Object.freeze({
   completed: 0,
   overdue: 0,
   dueToday: 0,
+  today: Object.freeze([]),
+  error: '',
   loaded: false,
 });
 
@@ -26,7 +28,17 @@ let generation = 0;
 let globalEventsWired = false;
 
 export function getTareasSummary() {
-  return { ...state };
+  return { ...state, today: state.today.map((item) => ({ ...item })) };
+}
+
+function normalizeToday(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => ({
+    id: Number(item?.id || 0),
+    title: String(item?.title || ''),
+    description: String(item?.description || ''),
+    dueDate: String(item?.dueDate || '').slice(0, 10),
+  }));
 }
 
 function applySummary(summary) {
@@ -36,6 +48,8 @@ function applySummary(summary) {
     completed: Number(summary?.completed || 0),
     overdue: Number(summary?.overdue || 0),
     dueToday: Number(summary?.dueToday || 0),
+    today: normalizeToday(summary?.today),
+    error: '',
     loaded: true,
   };
   emit('tareas:summary', getTareasSummary());
@@ -63,7 +77,12 @@ export async function refreshTareasSummary() {
     if (token !== generation) return getTareasSummary();
     applySummary(summary);
   } catch {
-    /* sin conexión o sesión caducada: el monitor de salud y la API ya avisan */
+    // Sin conexión o sesión caducada: conservamos lo último cargado y, si aún
+    // no hay datos, el widget muestra un aviso discreto con opción de reintentar.
+    if (token === generation && !state.loaded) {
+      state = { ...state, loaded: true, error: 'No se pudieron cargar las tareas.' };
+      emit('tareas:summary', getTareasSummary());
+    }
   } finally {
     busy = false;
     if (queued && token === generation) {

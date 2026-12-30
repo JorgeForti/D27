@@ -33,6 +33,8 @@ import { hideLogin, initLogin, showLogin } from './core/login.js';
 import { registerApps } from './apps/index.js';
 import { refreshCharlasUnread, startCharlasMonitor, stopCharlasMonitor } from './core/charlas.js';
 import { refreshTareasSummary, startTareasMonitor, stopTareasMonitor } from './core/tareas.js';
+import { initTasksWidget } from './core/tasksWidget.js';
+import { initCharlasWidget } from './core/charlasWidget.js';
 
 const HEALTH_INTERVAL_MS = 12000;
 
@@ -101,6 +103,8 @@ async function bootDesktop() {
       initDock();
       initLaunchpad();
       initMenubar();
+      initTasksWidget();
+      initCharlasWidget();
       shellInitialized = true;
     }
 

@@ -29,6 +29,7 @@ const ICON_PATHS = {
   newspaper:
     '<path d="M4 5.5h12.5A1.5 1.5 0 0 1 18 7v11.5a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2v-13Z"/><path d="M18 9h2v9.5a2 2 0 0 1-2 2"/><path d="M7.5 9h7M7.5 12.5h7M7.5 16h4"/>',
   send: '<path d="M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5 21 3Z"/>',
+  messageCircle: '<path d="M21 11.5a8.5 8.5 0 0 1-12.2 7.6L3.5 20.5l1.5-5A8.5 8.5 0 1 1 21 11.5Z"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>',
   listChecks:
     '<path d="m3.5 7 1.5 1.5L7.5 6M3.5 12.5 5 14l2.5-2.5M3.5 18 5 19.5 7.5 17M11 7h9M11 12.5h9M11 18h9"/>',
@@ -83,6 +84,12 @@ const ICON_PATHS = {
   chevronUpDown: '<path d="m8 9 4-4 4 4M8 15l4 4 4-4"/>',
   windowIcon: '<rect x="3" y="4" width="18" height="16" rx="2.6"/><path d="M3 9h18M6.5 6.5h.01M9 6.5h.01"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
+  tileLeft:
+    '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16"/><path d="M6 8h3M6 11h3M6 14h3"/>',
+  tileRight:
+    '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16"/><path d="M15 8h3M15 11h3M15 14h3"/>',
+  tileLayout:
+    '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16"/><path d="M6 8h3M6 11h3M15 8h3M15 11h3"/>',
   layers:
     '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>',
 };

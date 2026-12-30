@@ -9,7 +9,7 @@
 import { api } from '../../core/api.js';
 import { on } from '../../core/events.js';
 import { store } from '../../core/store.js';
-import { refreshCharlasUnread } from '../../core/charlas.js';
+import { refreshCharlasToday, refreshCharlasUnread } from '../../core/charlas.js';
 import { icon } from '../../core/icons.js';
 import { escapeHtml } from '../../core/utils.js';
 
@@ -1029,6 +1029,7 @@ function charlasMount(ctx) {
         }
       }
       refreshCharlasUnread({ notify: false });
+      refreshCharlasToday();
     } catch (error) {
       if (destroyed) return;
       if (error?.status !== 401) {
