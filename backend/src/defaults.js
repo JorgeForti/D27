@@ -37,7 +37,7 @@ export const PREFERENCE_RULES = Object.freeze({
 export const APP_DEFAULTS = Object.freeze({
   enabled: true,
   pinnedToDock: true,
-  autoStart: true,
+  autoStart: false,
   rememberWindow: true,
   defaultWidth: 980,
   defaultHeight: 650,
@@ -45,6 +45,21 @@ export const APP_DEFAULTS = Object.freeze({
   alwaysOnTop: false,
   notifications: true,
 });
+
+/**
+ * Valores de fábrica propios de cada aplicación. Tareas es la aplicación que
+ * arranca automáticamente al entrar o reiniciar el escritorio; el resto no.
+ */
+export const APP_FACTORY_OVERRIDES = Object.freeze({
+  charlas: Object.freeze({ autoStart: false, defaultHeight: 660, defaultWidth: 980 }),
+  noticias: Object.freeze({ autoStart: false, defaultHeight: 680, defaultWidth: 900 }),
+  tareas: Object.freeze({ autoStart: true, defaultHeight: 640, defaultWidth: 860 }),
+});
+
+/** Valores de fábrica efectivos de una aplicación (base + propios de su id). */
+export function appFactoryDefaults(id) {
+  return { ...APP_DEFAULTS, ...(APP_FACTORY_OVERRIDES[id] || {}) };
+}
 
 export const APP_SETTING_RULES = Object.freeze({
   enabled: { type: 'boolean' },

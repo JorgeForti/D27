@@ -1,4 +1,4 @@
-import { APP_DEFAULTS } from './defaults.js';
+import { appFactoryDefaults } from './defaults.js';
 import { getPool } from './db.js';
 import { NotFoundError } from './errors.js';
 
@@ -116,7 +116,13 @@ export async function listApps() {
   const pool = await getPool();
   const result = await pool.request().query(`
     SELECT * FROM dbo.apps
-    ORDER BY CASE WHEN id = N'sistema' THEN 0 ELSE 1 END, name ASC;
+    ORDER BY CASE id
+      WHEN N'charlas' THEN 0
+      WHEN N'noticias' THEN 1
+      WHEN N'tareas' THEN 2
+      WHEN N'sistema' THEN 3
+      ELSE 4
+    END, name ASC;
   `);
   return result.recordset.map(mapApp);
 }
@@ -154,7 +160,7 @@ export async function updateApp(id, patch) {
 }
 
 export async function resetApp(id) {
-  return updateApp(id, { ...APP_DEFAULTS });
+  return updateApp(id, appFactoryDefaults(id));
 }
 
 /** Convierte errores de SQL en errores HTTP legibles sin filtrar detalles internos. */

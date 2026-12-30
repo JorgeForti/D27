@@ -262,4 +262,14 @@ export const api = {
     request(`/charlas/conversations/${encodeURIComponent(userId)}/read`, { method: 'POST', body: {} }),
   sendCharlasMessage: (payload) => request('/charlas/messages', { method: 'POST', body: payload, timeout: 30000 }),
   charlasMessageImage: (messageId) => requestBlob(`/charlas/messages/${encodeURIComponent(messageId)}/image`),
+  // Noticias (publicaciones de la administración de plataforma)
+  noticiasList: () => request('/noticias'),
+  publishNoticia: (payload) => request('/noticias', { method: 'POST', body: payload, timeout: 30000 }),
+  noticiaImage: (id) => requestBlob(`/noticias/${encodeURIComponent(id)}/image`),
+  // Tareas (lista personal de cada usuario)
+  tareasList: () => request('/tareas'),
+  tareasSummary: () => request('/tareas/summary'),
+  createTarea: (payload) => request('/tareas', { method: 'POST', body: payload }),
+  updateTarea: (id, patch) =>
+    request(`/tareas/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
 };

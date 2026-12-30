@@ -374,6 +374,158 @@ export function validateNewMessage(body) {
   return { recipientId, body: text, image };
 }
 
+/* ───────────────────────────── Noticias ───────────────────────────── */
+
+export const NEWS_TITLE_MAX_LENGTH = 140;
+export const NEWS_BODY_MAX_LENGTH = 4000;
+export const NEWS_IMAGE_MAX_BYTES = CHARLA_IMAGE_MAX_BYTES;
+const NEWS_FIELDS = new Set(['title', 'body', 'image']);
+
+/** Valida una publicación de Noticias: título obligatorio, texto o imagen. */
+export function validateNewsPublication(body) {
+  if (!isPlainObject(body)) {
+    throw new ValidationError('El cuerpo de la petición debe ser un objeto JSON.');
+  }
+  for (const key of Object.keys(body)) {
+    if (!NEWS_FIELDS.has(key)) throw new ValidationError(`Campo desconocido: "${key}".`);
+  }
+  if (typeof body.title !== 'string') {
+    throw new ValidationError('Escribe un título para la noticia.', { field: 'title' });
+  }
+  const title = body.title
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!title) {
+    throw new ValidationError('Escribe un título para la noticia.', { field: 'title' });
+  }
+  if (title.length > NEWS_TITLE_MAX_LENGTH) {
+    throw new ValidationError(
+      `El título no puede superar los ${NEWS_TITLE_MAX_LENGTH} caracteres.`,
+      { field: 'title' },
+    );
+  }
+
+  if (body.body !== undefined && body.body !== null && typeof body.body !== 'string') {
+    throw new ValidationError('El mensaje de la noticia debe ser texto.', { field: 'body' });
+  }
+  const text = cleanMessageBody(body.body ?? '');
+  if (text.length > NEWS_BODY_MAX_LENGTH) {
+    throw new ValidationError(
+      `El mensaje no puede superar los ${NEWS_BODY_MAX_LENGTH} caracteres.`,
+      { field: 'body' },
+    );
+  }
+  const image = cleanMessageImage(body.image);
+  if (!text && !image) {
+    throw new ValidationError('Escribe el mensaje de la noticia o adjunta una imagen.', {
+      field: 'body',
+    });
+  }
+  return { title, body: text, image };
+}
+
+/* ───────────────────────────── Tareas ───────────────────────────── */
+
+export const TASK_TITLE_MAX_LENGTH = 140;
+export const TASK_DESCRIPTION_MAX_LENGTH = 1000;
+const TASK_FIELDS = new Set(['title', 'description', 'dueDate']);
+const TASK_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function cleanTaskDate(value) {
+  if (typeof value !== 'string' || !TASK_DATE_PATTERN.test(value.trim())) {
+    throw new ValidationError('Selecciona una fecha válida (AAAA-MM-DD).', { field: 'dueDate' });
+  }
+  const date = value.trim();
+  const [, rawYear, rawMonth, rawDay] = TASK_DATE_PATTERN.exec(date);
+  const year = Number(rawYear);
+  const month = Number(rawMonth);
+  const day = Number(rawDay);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    year < 1900 ||
+    year > 2999 ||
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    throw new ValidationError('Selecciona una fecha válida (AAAA-MM-DD).', { field: 'dueDate' });
+  }
+  return date;
+}
+
+function cleanTaskTitle(value) {
+  if (typeof value !== 'string') {
+    throw new ValidationError('Escribe un nombre para la tarea.', { field: 'title' });
+  }
+  const title = value
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!title) {
+    throw new ValidationError('Escribe un nombre para la tarea.', { field: 'title' });
+  }
+  if (title.length > TASK_TITLE_MAX_LENGTH) {
+    throw new ValidationError(
+      `El nombre no puede superar los ${TASK_TITLE_MAX_LENGTH} caracteres.`,
+      { field: 'title' },
+    );
+  }
+  return title;
+}
+
+function cleanTaskDescription(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') {
+    throw new ValidationError('La descripción de la tarea debe ser texto.', { field: 'description' });
+  }
+  const description = value
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (description.length > TASK_DESCRIPTION_MAX_LENGTH) {
+    throw new ValidationError(
+      `La descripción no puede superar los ${TASK_DESCRIPTION_MAX_LENGTH} caracteres.`,
+      { field: 'description' },
+    );
+  }
+  return description;
+}
+
+/** Valida una tarea nueva: nombre y fecha obligatorios, descripción opcional. */
+export function validateNewTask(body) {
+  if (!isPlainObject(body)) {
+    throw new ValidationError('El cuerpo de la petición debe ser un objeto JSON.');
+  }
+  for (const key of Object.keys(body)) {
+    if (!TASK_FIELDS.has(key)) throw new ValidationError(`Campo desconocido: "${key}".`);
+  }
+  const title = cleanTaskTitle(body.title);
+  const description = cleanTaskDescription(body.description);
+  const dueDate = cleanTaskDate(body.dueDate);
+  return { title, description, dueDate };
+}
+
+/** Valida la actualización de una tarea: por ahora solo el estado concluida. */
+export function validateTaskPatch(body) {
+  const keys = assertPatchObject(body);
+  const clean = {};
+  for (const key of keys) {
+    if (key !== 'completed') {
+      throw new ValidationError(`Ajuste de tarea desconocido: "${key}".`);
+    }
+    if (typeof body.completed !== 'boolean') {
+      throw new ValidationError('"completed" debe ser verdadero o falso.');
+    }
+    clean.completed = body.completed;
+  }
+  return clean;
+}
+
 /* ───────────────────────────── Empresas ───────────────────────────── */
 
 export const COMPANY_REFERENCE_PATTERN = /^[A-Z0-9][A-Z0-9._-]{1,39}$/;

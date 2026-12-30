@@ -35,6 +35,8 @@ import {
   markConversationRead,
   sendMessage,
 } from './charlas.js';
+import { getNewsImage, listNews, publishNews } from './noticias.js';
+import { createTask, getTaskSummary, listTasks, updateTask } from './tareas.js';
 import { listPermissionIds, listPermissions } from './permissions.js';
 import {
   authenticate,
@@ -53,9 +55,12 @@ import {
   validateLogin,
   validateNewCompany,
   validateNewMessage,
+  validateNewsPublication,
+  validateNewTask,
   validateNewUser,
   validatePasswordChange,
   validatePreferencesPatch,
+  validateTaskPatch,
   validateUserPatch,
 } from './validation.js';
 
@@ -147,6 +152,8 @@ export function createApp({ cors = config.cors, frontendUrl = config.frontendUrl
   // Charlas admite imágenes de hasta 2 MB (unos 2,7 MB en base64): su ruta de
   // envío usa un límite propio antes del parser general del resto de la API.
   app.use('/api/charlas/messages', express.json({ limit: '4mb' }));
+  // Noticias también admite imágenes de hasta 2 MB en la publicación.
+  app.use('/api/noticias', express.json({ limit: '4mb' }));
   app.use(express.json({ limit: '32kb' }));
 
   // ── Información del servicio en la raíz ────────────────────────────────
@@ -495,6 +502,51 @@ export function createApp({ cors = config.cors, frontendUrl = config.frontendUrl
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(image.fileName)}`);
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.end(image.data);
+  });
+
+  // ── Noticias (publicaciones de la administración de plataforma) ────────
+  app.get('/api/noticias', requireAuth, async (req, res) => {
+    res.json(await listNews(req.auth.user));
+  });
+
+  app.post('/api/noticias', requireAuth, async (req, res) => {
+    if (!req.auth.user.isPlatformAdmin) {
+      throw new HttpError(
+        403,
+        'Solo la administración de plataforma puede publicar noticias.',
+        'FORBIDDEN',
+      );
+    }
+    const data = validateNewsPublication(req.body);
+    res.status(201).json(await publishNews(req.auth.user, data));
+  });
+
+  app.get('/api/noticias/:id/image', requireAuth, async (req, res) => {
+    const image = await getNewsImage(req.auth.user, req.params.id);
+    res.setHeader('Content-Type', image.mimeType);
+    res.setHeader('Content-Length', String(image.data.length));
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(image.fileName)}`);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.end(image.data);
+  });
+
+  // ── Tareas (lista personal de cada usuario) ────────────────────────────
+  app.get('/api/tareas', requireAuth, async (req, res) => {
+    res.json(await listTasks(req.auth.user));
+  });
+
+  app.get('/api/tareas/summary', requireAuth, async (req, res) => {
+    res.json(await getTaskSummary(req.auth.user));
+  });
+
+  app.post('/api/tareas', requireAuth, async (req, res) => {
+    const data = validateNewTask(req.body);
+    res.status(201).json(await createTask(req.auth.user, data));
+  });
+
+  app.patch('/api/tareas/:id', requireAuth, async (req, res) => {
+    const patch = validateTaskPatch(req.body);
+    res.json(await updateTask(req.auth.user, req.params.id, patch));
   });
 
   app.use('/api', (req, res) => {

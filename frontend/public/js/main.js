@@ -32,6 +32,7 @@ import { initPWA } from './core/pwa.js';
 import { hideLogin, initLogin, showLogin } from './core/login.js';
 import { registerApps } from './apps/index.js';
 import { refreshCharlasUnread, startCharlasMonitor, stopCharlasMonitor } from './core/charlas.js';
+import { refreshTareasSummary, startTareasMonitor, stopTareasMonitor } from './core/tareas.js';
 
 const HEALTH_INTERVAL_MS = 12000;
 
@@ -119,6 +120,7 @@ async function bootDesktop() {
     launchInitialWindows(result);
     startHealthMonitor();
     startCharlasMonitor();
+    startTareasMonitor();
 
     if (result?.offline) {
       showToast(
@@ -171,6 +173,7 @@ function leaveDesktop({ notice = '', tone = 'info', username = '' } = {}) {
   store.clear();
   stopHealthMonitor();
   stopCharlasMonitor();
+  stopTareasMonitor();
   booted = false;
   document.body.classList.remove('is-ready');
   if (bootEls?.shell) bootEls.shell.hidden = true;
@@ -398,6 +401,7 @@ async function pollHealth() {
         await store.refreshFromServer();
         if (!booted) return;
         refreshCharlasUnread();
+        refreshTareasSummary();
         showToast('La conexión con el servidor se restableció. La configuración está sincronizada.', {
           title: 'De nuevo en línea',
           kind: 'success',

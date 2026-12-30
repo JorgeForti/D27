@@ -26,6 +26,12 @@ const ICON_PATHS = {
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor" stroke="none"/>',
   rotateCcw: '<path d="M4 5v5h5"/><path d="M5.2 15a8 8 0 1 0 1.6-8.8L4 10"/>',
   bell: '<path d="M18 8.5a6 6 0 0 0-12 0c0 5-2 6-2 6h16s-2-1-2-6Z"/><path d="M10 18.5a2.2 2.2 0 0 0 4 0"/>',
+  newspaper:
+    '<path d="M4 5.5h12.5A1.5 1.5 0 0 1 18 7v11.5a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2v-13Z"/><path d="M18 9h2v9.5a2 2 0 0 1-2 2"/><path d="M7.5 9h7M7.5 12.5h7M7.5 16h4"/>',
+  send: '<path d="M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5 21 3Z"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>',
+  listChecks:
+    '<path d="m3.5 7 1.5 1.5L7.5 6M3.5 12.5 5 14l2.5-2.5M3.5 18 5 19.5 7.5 17M11 7h9M11 12.5h9M11 18h9"/>',
   play: '<path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor" stroke="none"/>',
   refresh:
     '<path d="M20 5v5h-5"/><path d="M19 10a8 8 0 1 0 .3 5.5"/>',

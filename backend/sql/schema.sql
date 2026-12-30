@@ -75,7 +75,7 @@ BEGIN
         N'Configura la apariencia, el escritorio, el Dock y el funcionamiento de tus aplicaciones.',
         N'sistema',
         N'1.0.0',
-        1, 1, 1, 1,
+        1, 1, 0, 1,
         980, 650, 760, 520,
         0, 0, 1
     );
@@ -99,6 +99,50 @@ BEGIN
         N'1.0.0',
         1, 1, 0, 1,
         980, 660, 700, 480,
+        0, 0, 1
+    );
+END;
+GO
+
+-- Tercera aplicación: Noticias (publicaciones de la administración de plataforma).
+IF NOT EXISTS (SELECT 1 FROM dbo.apps WHERE id = N'noticias')
+BEGIN
+    INSERT INTO dbo.apps (
+        id, name, description, icon, version,
+        enabled, pinned_to_dock, auto_start, remember_window,
+        default_width, default_height, min_width, min_height,
+        allow_multiple, always_on_top, notifications
+    )
+    VALUES (
+        N'noticias',
+        N'Noticias',
+        N'Publicaciones con texto e imágenes de la administración de la plataforma, visibles para todos los usuarios.',
+        N'noticias',
+        N'1.0.0',
+        1, 1, 0, 1,
+        900, 680, 640, 460,
+        0, 0, 1
+    );
+END;
+GO
+
+-- Cuarta aplicación: Tareas (lista personal de tareas pendientes por usuario).
+IF NOT EXISTS (SELECT 1 FROM dbo.apps WHERE id = N'tareas')
+BEGIN
+    INSERT INTO dbo.apps (
+        id, name, description, icon, version,
+        enabled, pinned_to_dock, auto_start, remember_window,
+        default_width, default_height, min_width, min_height,
+        allow_multiple, always_on_top, notifications
+    )
+    VALUES (
+        N'tareas',
+        N'Tareas',
+        N'Lista personal de tareas pendientes con nombre, descripción y fecha; las concluidas quedan al final.',
+        N'tareas',
+        N'1.0.0',
+        1, 1, 1, 1,
+        860, 640, 540, 420,
         0, 0, 1
     );
 END;
@@ -314,5 +358,91 @@ IF NOT EXISTS (
 )
 BEGIN
     CREATE INDEX IX_charlas_unread ON dbo.charlas_messages (recipient_id, read_at);
+END;
+GO
+
+-- ───────────────────────────── Noticias (publicaciones de la plataforma) ─────────────────────────────
+-- Solo la administración de plataforma publica. Cada noticia lleva título, texto
+-- opcional y una imagen opcional (máx. 2 MB guardada en la propia fila). Todos los
+-- usuarios autenticados pueden leerlas. Se guarda el nombre visible del autor como
+-- instantánea para conservar el historial si la cuenta cambia.
+IF OBJECT_ID(N'dbo.news', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.news (
+        id           BIGINT IDENTITY(1,1) NOT NULL,
+        author_id    INT             NOT NULL,
+        author_name  NVARCHAR(120)   NOT NULL CONSTRAINT DF_news_author_name DEFAULT N'',
+        title        NVARCHAR(140)   NOT NULL CONSTRAINT DF_news_title DEFAULT N'',
+        body         NVARCHAR(4000)  NOT NULL CONSTRAINT DF_news_body DEFAULT N'',
+        image_data   VARBINARY(MAX)  NULL,
+        image_mime   NVARCHAR(40)    NULL,
+        image_name   NVARCHAR(160)   NULL,
+        image_size   INT             NULL,
+        created_at   DATETIME2(3)    NOT NULL CONSTRAINT DF_news_created DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_news PRIMARY KEY CLUSTERED (id)
+    );
+    CREATE INDEX IX_news_created ON dbo.news (created_at DESC, id DESC);
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes WHERE name = N'IX_news_created' AND object_id = OBJECT_ID(N'dbo.news')
+)
+BEGIN
+    CREATE INDEX IX_news_created ON dbo.news (created_at DESC, id DESC);
+END;
+GO
+
+-- ───────────────────────────── Tareas (lista personal por usuario) ─────────────────────────────
+-- Cada tarea pertenece a un único usuario y guarda nombre, descripción, fecha
+-- (AAAA-MM-DD) y si está concluida. Al eliminar la cuenta se eliminan sus tareas.
+IF OBJECT_ID(N'dbo.tasks', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.tasks (
+        id           BIGINT IDENTITY(1,1) NOT NULL,
+        user_id      INT             NOT NULL,
+        title        NVARCHAR(140)   NOT NULL CONSTRAINT DF_tasks_title DEFAULT N'',
+        description  NVARCHAR(1000)  NOT NULL CONSTRAINT DF_tasks_description DEFAULT N'',
+        due_date     DATE            NOT NULL,
+        completed    BIT             NOT NULL CONSTRAINT DF_tasks_completed DEFAULT 0,
+        completed_at DATETIME2(3)    NULL,
+        created_at   DATETIME2(3)    NOT NULL CONSTRAINT DF_tasks_created DEFAULT SYSUTCDATETIME(),
+        updated_at   DATETIME2(3)    NOT NULL CONSTRAINT DF_tasks_updated DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_tasks PRIMARY KEY CLUSTERED (id),
+        CONSTRAINT FK_tasks_user FOREIGN KEY (user_id) REFERENCES dbo.users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IX_tasks_user ON dbo.tasks (user_id, completed, due_date);
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes WHERE name = N'IX_tasks_user' AND object_id = OBJECT_ID(N'dbo.tasks')
+)
+BEGIN
+    CREATE INDEX IX_tasks_user ON dbo.tasks (user_id, completed, due_date);
+END;
+GO
+
+-- ───────────────────────────── Arranque automático ─────────────────────────────
+-- Migración única: la aplicación que arranca automáticamente al entrar a la
+-- plataforma es Tareas y no Sistema. La marca evita volver a imponerlo si la
+-- administración lo cambia después desde SISTEMA › Aplicaciones.
+IF OBJECT_ID(N'dbo.schema_migrations', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.schema_migrations (
+        id         NVARCHAR(100) NOT NULL,
+        applied_at DATETIME2(3)  NOT NULL CONSTRAINT DF_schema_migrations_applied DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_schema_migrations PRIMARY KEY CLUSTERED (id)
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM dbo.schema_migrations WHERE id = N'20261230-autostart-tareas')
+BEGIN
+    UPDATE dbo.apps
+    SET auto_start = CASE WHEN id = N'tareas' THEN 1 ELSE 0 END,
+        updated_at = SYSUTCDATETIME()
+    WHERE id IN (N'sistema', N'tareas');
+    INSERT INTO dbo.schema_migrations (id) VALUES (N'20261230-autostart-tareas');
 END;
 GO

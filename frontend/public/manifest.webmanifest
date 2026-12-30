@@ -78,6 +78,32 @@
           "type": "image/svg+xml"
         }
       ]
+    },
+    {
+      "name": "Noticias",
+      "short_name": "Noticias",
+      "description": "Publicaciones de la administración de plataforma",
+      "url": "/?app=noticias",
+      "icons": [
+        {
+          "src": "/assets/icons/app-noticias.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Tareas",
+      "short_name": "Tareas",
+      "description": "Lista personal de tareas pendientes",
+      "url": "/?app=tareas",
+      "icons": [
+        {
+          "src": "/assets/icons/app-tareas.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
     }
   ]
 }

@@ -1,9 +1,9 @@
 import { store } from './store.js';
 import { emit, on } from './events.js';
 import { wm } from './windowManager.js';
-import { showToast } from './toast.js';
 import { escapeHtml, iconUrl } from './utils.js';
 import { getCharlasUnread } from './charlas.js';
+import { getTareasSummary } from './tareas.js';
 
 let dockEl = null;
 let itemsEl = null;
@@ -41,11 +41,6 @@ function computeItemsHtml() {
     </button>
     <span class="dock-separator" role="separator" aria-hidden="true"></span>
     ${dockApps().map(buildItemHtml).join('')}
-    <span class="dock-separator" role="separator" aria-hidden="true"></span>
-    <button type="button" class="dock-item dock-item--trash" data-dock="trash" aria-label="Papelera" aria-haspopup="dialog">
-      <img class="dock-item-art" src="/assets/icons/trash.svg" alt="" draggable="false">
-      <span class="dock-tooltip">Papelera</span>
-    </button>
   `;
 }
 
@@ -71,15 +66,34 @@ function updateStates() {
     item.classList.toggle('is-active', active);
     const name = app?.name || appId;
     const suffix = running ? (active ? ' — activa' : ' — abierta') : '';
-    const unread = appId === 'charlas' ? getCharlasUnread().totalUnread : 0;
+    let badgeCount = 0;
+    let badgeSuffix = '';
+    if (appId === 'charlas') {
+      badgeCount = getCharlasUnread().totalUnread;
+      if (badgeCount > 0) {
+        badgeSuffix = ` — ${badgeCount} ${badgeCount === 1 ? 'mensaje sin leer' : 'mensajes sin leer'}`;
+      }
+    } else if (appId === 'tareas') {
+      const summary = getTareasSummary();
+      badgeCount = summary.pending;
+      if (badgeCount > 0) {
+        const parts = [`${badgeCount} ${badgeCount === 1 ? 'tarea pendiente' : 'tareas pendientes'}`];
+        if (summary.overdue > 0) {
+          parts.push(`${summary.overdue} ${summary.overdue === 1 ? 'vencida' : 'vencidas'}`);
+        }
+        if (summary.dueToday > 0) {
+          parts.push(`${summary.dueToday} para hoy`);
+        }
+        badgeSuffix = ` — ${parts.join(', ')}`;
+      }
+    }
     const badge = item.querySelector('.dock-badge');
     if (badge) {
-      badge.hidden = unread <= 0;
-      badge.textContent = unread > 99 ? '99+' : unread > 0 ? String(unread) : '';
+      badge.hidden = badgeCount <= 0;
+      badge.textContent = badgeCount > 99 ? '99+' : badgeCount > 0 ? String(badgeCount) : '';
     }
-    item.classList.toggle('has-badge', unread > 0);
-    const unreadSuffix = unread > 0 ? ` — ${unread} ${unread === 1 ? 'mensaje sin leer' : 'mensajes sin leer'}` : '';
-    item.setAttribute('aria-label', `${name}${suffix}${unreadSuffix}`);
+    item.classList.toggle('has-badge', badgeCount > 0);
+    item.setAttribute('aria-label', `${name}${suffix}${badgeSuffix}`);
   });
 }
 
@@ -150,16 +164,6 @@ function handleDockClick(event) {
     return;
   }
 
-  if (kind === 'trash') {
-    showToast('La Papelera está vacía.', {
-      title: 'Papelera',
-      kind: 'info',
-      icon: 'trash',
-      duration: 2600,
-    });
-    return;
-  }
-
   const appId = button.dataset.appId;
   const app = store.getApp(appId);
   if (!app) return;
@@ -207,6 +211,7 @@ export function initDock() {
   on('apps:changed', () => renderDock());
   on('windows:changed', () => updateStates());
   on('charlas:unread', () => updateStates());
+  on('tareas:summary', () => updateStates());
   on('launchpad:state', ({ open }) => {
     itemsEl
       .querySelector('.dock-item--launchpad')

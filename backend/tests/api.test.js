@@ -98,6 +98,8 @@ before(async () => {
   assert.equal(prefs.status, 200);
   const sistema = await api('POST', '/api/apps/sistema/reset', { body: {} });
   assert.equal(sistema.status, 200);
+  const tareas = await api('POST', '/api/apps/tareas/reset', { body: {} });
+  assert.equal(tareas.status, 200);
 });
 
 after(async () => {
@@ -110,8 +112,11 @@ after(async () => {
         .request()
         .input('prefix', `${TEST_PREFIX}-%`)
         .query(`
+          DELETE FROM dbo.news WHERE title LIKE @prefix;
+          DELETE FROM dbo.tasks WHERE title LIKE @prefix;
           DELETE FROM dbo.charlas_messages
-          WHERE sender_id IN (
+          WHERE body LIKE N'Nueva noticia publicada: «' + @prefix
+             OR sender_id IN (
                   SELECT id FROM dbo.users
                   WHERE company_id IN (SELECT id FROM dbo.companies WHERE reference LIKE @prefix)
                 )
@@ -130,6 +135,7 @@ after(async () => {
     }
     await api('PATCH', '/api/preferences', { body: { ...DEFAULT_PREFERENCES } }).catch(() => {});
     await api('POST', '/api/apps/sistema/reset', { body: {} }).catch(() => {});
+    await api('POST', '/api/apps/tareas/reset', { body: {} }).catch(() => {});
     await api('POST', '/api/auth/logout', { body: {} }).catch(() => {});
   }
   if (server) {
@@ -163,9 +169,12 @@ describe('Salud y bootstrap', () => {
     assert.ok(sistema, 'La app «sistema» debe estar sembrada');
     assert.equal(sistema.name, 'Sistema');
     assert.equal(sistema.enabled, true);
-    assert.equal(sistema.autoStart, true);
+    assert.equal(sistema.autoStart, false);
     assert.equal(sistema.defaultWidth, 980);
     assert.equal(sistema.defaultHeight, 650);
+    const tareas = body.apps.find((app) => app.id === 'tareas');
+    assert.ok(tareas, 'La app «tareas» debe estar sembrada');
+    assert.equal(tareas.autoStart, true, 'Tareas es la app de arranque automático');
     assert.equal(body.system.name, 'Dinamic OS');
     assert.match(body.system.version, VERSION_PATTERN);
     assert.equal(body.system.database.connected, true);
@@ -427,18 +436,33 @@ describe('Aplicaciones', () => {
   });
 
   it('POST /api/apps/:id/reset restaura los valores de fábrica', async () => {
-    await api('PATCH', '/api/apps/sistema', { body: { defaultWidth: 800, notifications: false, autoStart: false } });
+    await api('PATCH', '/api/apps/sistema', { body: { defaultWidth: 800, notifications: false, autoStart: true } });
     const { status, body } = await api('POST', '/api/apps/sistema/reset', { body: {} });
     assert.equal(status, 200);
     for (const [key, value] of Object.entries(APP_DEFAULTS)) {
       assert.equal(body[key], value, `El campo ${key} debe volver a su valor de fábrica`);
     }
-    assert.equal(body.autoStart, true, 'Sistema debe seguir abriéndose automáticamente');
+    assert.equal(body.autoStart, false, 'Sistema no debe abrirse automáticamente');
     assert.equal(body.defaultWidth, 980);
     assert.equal(body.defaultHeight, 650);
 
     const fetched = (await api('GET', '/api/apps/sistema')).body;
     for (const [key, value] of Object.entries(APP_DEFAULTS)) assert.equal(fetched[key], value);
+
+    // Tareas es la única app con inicio automático de fábrica.
+    await api('PATCH', '/api/apps/tareas', { body: { autoStart: false, defaultWidth: 700 } });
+    const tareasReset = await api('POST', '/api/apps/tareas/reset', { body: {} });
+    assert.equal(tareasReset.status, 200);
+    assert.equal(tareasReset.body.autoStart, true, 'Tareas debe abrirse automáticamente');
+    for (const [key, value] of Object.entries(APP_DEFAULTS)) {
+      let expected = value;
+      if (key === 'autoStart') expected = true;
+      if (key === 'defaultWidth') expected = 860;
+      if (key === 'defaultHeight') expected = 640;
+      assert.equal(tareasReset.body[key], expected, `El campo ${key} de Tareas debe volver a su valor de fábrica`);
+    }
+    assert.equal(tareasReset.body.defaultWidth, 860);
+    assert.equal(tareasReset.body.defaultHeight, 640);
   });
 });
 
@@ -1676,5 +1700,493 @@ describe('Charlas (mensajería interna)', () => {
       body: { recipientId: 1, body: 'Hola' },
     });
     assert.equal(send.status, 401);
+  });
+});
+
+describe('Noticias (publicaciones de la plataforma)', () => {
+  const st = {};
+  const PNG_1PX =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const NEWS_TITLE = `${TEST_PREFIX}-NOTICIA-1`;
+
+  async function imageRequest(path, token) {
+    const init = { method: 'GET' };
+    if (token) init.headers = { Authorization: `Bearer ${token}` };
+    const response = await fetch(baseUrl + path, init);
+    const buffer = Buffer.from(await response.arrayBuffer());
+    return { status: response.status, type: response.headers.get('content-type'), buffer };
+  }
+
+  before(async () => {
+    const payload = testCompanyPayload('NW', {
+      reference: `${TEST_PREFIX}-NW`.toLowerCase(),
+      taxId: `${TEST_PREFIX}-TAX-NW`.toLowerCase(),
+      adminUsername: `adm.${TEST_PREFIX}.nw`.toLowerCase(),
+      adminDisplayName: 'Admin Noticias',
+    });
+    const created = await api('POST', '/api/companies', { body: payload });
+    assert.equal(created.status, 201, 'La empresa de pruebas de Noticias debe crearse');
+    st.company = created.body.company;
+    st.companyAdmin = created.body.admin;
+
+    const user = await api('POST', '/api/users', {
+      body: {
+        username: `usr.${TEST_PREFIX}.nw`.toLowerCase(),
+        displayName: 'Usuario Noticias',
+        password: TEST_PASSWORD,
+        companyId: st.company.id,
+      },
+    });
+    assert.equal(user.status, 201, 'El usuario de pruebas de Noticias debe crearse');
+    st.user = user.body;
+    const login = await loginAs(st.user.username, TEST_PASSWORD);
+    assert.equal(login.status, 200, 'El usuario de Noticias debe poder iniciar sesión');
+    st.userToken = login.body.token;
+  });
+
+  it('la app Noticias viene sembrada y el Dock ordena Charlas, Noticias, Tareas y Sistema', async () => {
+    const { status, body } = await api('GET', '/api/apps');
+    assert.equal(status, 200);
+    const ids = body.map((item) => item.id);
+    assert.deepEqual(ids.slice(0, 4), ['charlas', 'noticias', 'tareas', 'sistema']);
+    const app = body.find((item) => item.id === 'noticias');
+    assert.ok(app, 'La app «noticias» debe estar sembrada en dbo.apps');
+    assert.equal(app.name, 'Noticias');
+    assert.equal(app.icon, 'noticias');
+    assert.equal(app.enabled, true);
+    assert.equal(app.pinnedToDock, true);
+    assert.equal(app.defaultWidth, 900);
+    assert.equal(app.defaultHeight, 680);
+    assert.equal(app.minWidth, 640);
+    assert.equal(app.minHeight, 460);
+  });
+
+  it('cualquier sesión lista las noticias y canPublish distingue a la administración', async () => {
+    const anon = await api('GET', '/api/noticias', { token: null });
+    assert.equal(anon.status, 401);
+
+    const regular = await api('GET', '/api/noticias', { token: st.userToken });
+    assert.equal(regular.status, 200);
+    assert.equal(regular.body.canPublish, false);
+    assert.ok(Array.isArray(regular.body.items));
+    assert.equal(regular.body.limits.maxTitleLength, 140);
+    assert.equal(regular.body.limits.maxBodyLength, 4000);
+    assert.equal(regular.body.limits.maxImageBytes, 2 * 1024 * 1024);
+    assert.deepEqual([...regular.body.limits.imageMimeTypes], [
+      'image/jpeg',
+      'image/png',
+      'image/gif',
+      'image/webp',
+    ]);
+
+    const admin = await api('GET', '/api/noticias');
+    assert.equal(admin.status, 200);
+    assert.equal(admin.body.canPublish, true);
+  });
+
+  it('solo la administración de plataforma publica y se valida el contenido', async () => {
+    const forbidden = await api('POST', '/api/noticias', {
+      token: st.userToken,
+      body: { title: 'No permitido', body: 'Texto' },
+    });
+    assert.equal(forbidden.status, 403);
+    assert.equal(forbidden.body.error.code, 'FORBIDDEN');
+
+    const noTitle = await api('POST', '/api/noticias', { body: { title: '   ', body: 'Texto' } });
+    assert.equal(noTitle.status, 422);
+    const empty = await api('POST', '/api/noticias', { body: { title: 'Solo título' } });
+    assert.equal(empty.status, 422);
+    const longTitle = await api('POST', '/api/noticias', {
+      body: { title: 'x'.repeat(141), body: 'Texto' },
+    });
+    assert.equal(longTitle.status, 422);
+    const unknown = await api('POST', '/api/noticias', {
+      body: { title: 'Título', body: 'Texto', extra: 1 },
+    });
+    assert.equal(unknown.status, 422);
+    const badImage = await api('POST', '/api/noticias', {
+      body: {
+        title: 'Imagen inválida',
+        body: 'Texto',
+        image: { data: Buffer.from('no-es-imagen').toString('base64'), fileName: 'x.png' },
+      },
+    });
+    assert.equal(badImage.status, 422);
+  });
+
+  it('publica una noticia con imagen y avisa automáticamente por Charlas', async () => {
+    const before = await api('GET', '/api/charlas/unread', { token: st.userToken });
+    assert.equal(before.status, 200);
+    const baseUnread = before.body.totalUnread;
+
+    const publish = await api('POST', '/api/noticias', {
+      body: {
+        title: NEWS_TITLE,
+        body: 'Contenido de la noticia de pruebas.',
+        image: { data: PNG_1PX, fileName: 'aviso.png' },
+      },
+    });
+    assert.equal(publish.status, 201);
+    const news = publish.body.news;
+    assert.ok(news.id > 0);
+    assert.equal(news.title, NEWS_TITLE);
+    assert.equal(news.body, 'Contenido de la noticia de pruebas.');
+    assert.equal(news.authorId, adminUserId);
+    assert.equal(news.authorName, DEFAULT_ADMIN.displayName);
+    assert.equal(news.image.mimeType, 'image/png');
+    assert.equal(news.image.fileName, 'aviso.png');
+    assert.match(news.image.url, /^\/api\/noticias\/\d+\/image$/);
+    assert.ok(publish.body.notified >= 1);
+
+    const list = await api('GET', '/api/noticias', { token: st.userToken });
+    assert.equal(list.status, 200);
+    assert.equal(list.body.items[0].id, news.id);
+    assert.equal(list.body.items[0].title, NEWS_TITLE);
+
+    // La imagen es visible para cualquier usuario autenticado.
+    const image = await imageRequest(news.image.url, st.userToken);
+    assert.equal(image.status, 200);
+    assert.equal(image.type, 'image/png');
+    assert.ok(image.buffer.equals(Buffer.from(PNG_1PX, 'base64')));
+    const anonImage = await imageRequest(news.image.url, null);
+    assert.equal(anonImage.status, 401);
+
+    // Aviso automático en Charlas enviado por la administración.
+    const unread = await api('GET', '/api/charlas/unread', { token: st.userToken });
+    assert.equal(unread.status, 200);
+    assert.equal(unread.body.totalUnread, baseUnread + 1);
+    const fromAdmin = unread.body.items.find((item) => item.userId === adminUserId);
+    assert.ok(fromAdmin, 'Debe aparecer un mensaje sin leer de la administración');
+    assert.match(fromAdmin.latestMessage.body, /Nueva noticia publicada/);
+    assert.ok(fromAdmin.latestMessage.body.includes(NEWS_TITLE));
+
+    const thread = await api('GET', `/api/charlas/conversations/${adminUserId}/messages`, {
+      token: st.userToken,
+    });
+    assert.equal(thread.status, 200);
+    const last = thread.body.messages[thread.body.messages.length - 1];
+    assert.equal(last.senderId, adminUserId);
+    assert.equal(last.recipientId, st.user.id);
+    assert.equal(last.mine, false);
+    assert.ok(last.body.includes(NEWS_TITLE));
+
+    // La administración no se envía el aviso a sí misma.
+    const adminUnread = await api('GET', '/api/charlas/unread');
+    assert.ok(!adminUnread.body.items.some((item) => item.userId === adminUserId));
+
+    await api('POST', `/api/charlas/conversations/${adminUserId}/read`, { token: st.userToken });
+  });
+
+  it('permite publicar solo texto y rechaza imágenes inexistentes o mayores de 2 MB', async () => {
+    const publish = await api('POST', '/api/noticias', {
+      body: { title: `${TEST_PREFIX}-SOLO-TEXTO`, body: 'Noticia sin imagen.' },
+    });
+    assert.equal(publish.status, 201);
+    assert.equal(publish.body.news.image, null);
+
+    const imageMissing = await imageRequest(
+      `/api/noticias/${publish.body.news.id}/image`,
+      st.userToken,
+    );
+    assert.equal(imageMissing.status, 404);
+    const notFound = await imageRequest('/api/noticias/999999999/image', st.userToken);
+    assert.equal(notFound.status, 404);
+
+    const big = Buffer.alloc(2 * 1024 * 1024 + 1);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(big);
+    const tooBig = await api('POST', '/api/noticias', {
+      body: {
+        title: `${TEST_PREFIX}-GRANDE`,
+        body: 'Demasiado grande',
+        image: { data: big.toString('base64'), fileName: 'grande.png' },
+      },
+    });
+    assert.equal(tooBig.status, 422);
+    assert.match(tooBig.body.error.message, /2 MB/);
+  });
+});
+
+describe('Tareas (lista personal por usuario)', () => {
+  const st = {};
+
+  before(async () => {
+    const payload = testCompanyPayload('TA', {
+      reference: `${TEST_PREFIX}-TA`.toLowerCase(),
+      taxId: `${TEST_PREFIX}-TAX-TA`.toLowerCase(),
+      adminUsername: `adm.${TEST_PREFIX}.ta`.toLowerCase(),
+      adminDisplayName: 'Admin Tareas',
+    });
+    const created = await api('POST', '/api/companies', { body: payload });
+    assert.equal(created.status, 201, 'La empresa de pruebas de Tareas debe crearse');
+    st.company = created.body.company;
+    st.companyAdmin = created.body.admin;
+
+    const user = await api('POST', '/api/users', {
+      body: {
+        username: `usr.${TEST_PREFIX}.ta`.toLowerCase(),
+        displayName: 'Usuario Tareas',
+        password: TEST_PASSWORD,
+        companyId: st.company.id,
+      },
+    });
+    assert.equal(user.status, 201, 'El usuario de pruebas de Tareas debe crearse');
+    st.user = user.body;
+    const login = await loginAs(st.user.username, TEST_PASSWORD);
+    assert.equal(login.status, 200, 'El usuario de Tareas debe poder iniciar sesión');
+    st.userToken = login.body.token;
+  });
+
+  it('la app Tareas viene sembrada y el Dock ordena Charlas, Noticias, Tareas y Sistema', async () => {
+    const { status, body } = await api('GET', '/api/apps');
+    assert.equal(status, 200);
+    const ids = body.map((item) => item.id);
+    assert.deepEqual(ids.slice(0, 4), ['charlas', 'noticias', 'tareas', 'sistema']);
+    const app = body.find((item) => item.id === 'tareas');
+    assert.ok(app, 'La app «tareas» debe estar sembrada en dbo.apps');
+    assert.equal(app.name, 'Tareas');
+    assert.equal(app.icon, 'tareas');
+    assert.equal(app.enabled, true);
+    assert.equal(app.pinnedToDock, true);
+    assert.equal(app.defaultWidth, 860);
+    assert.equal(app.defaultHeight, 640);
+    assert.equal(app.minWidth, 540);
+    assert.equal(app.minHeight, 420);
+    assert.equal(app.autoStart, true);
+  });
+
+  it('exige sesión para listar, crear o actualizar tareas', async () => {
+    assert.equal((await api('GET', '/api/tareas', { token: null })).status, 401);
+    assert.equal(
+      (
+        await api('POST', '/api/tareas', {
+          token: null,
+          body: { title: `${TEST_PREFIX}-TAR-ANON`, dueDate: '2026-12-31' },
+        })
+      ).status,
+      401,
+    );
+    assert.equal(
+      (await api('PATCH', '/api/tareas/1', { token: null, body: { completed: true } })).status,
+      401,
+    );
+  });
+
+  it('valida nombre, fecha, descripción y el ajuste de estado', async () => {
+    const noTitle = await api('POST', '/api/tareas', {
+      token: st.userToken,
+      body: { title: '   ', dueDate: '2026-12-31' },
+    });
+    assert.equal(noTitle.status, 422);
+    const longTitle = await api('POST', '/api/tareas', {
+      token: st.userToken,
+      body: { title: 'x'.repeat(141), dueDate: '2026-12-31' },
+    });
+    assert.equal(longTitle.status, 422);
+    const noDate = await api('POST', '/api/tareas', {
+      token: st.userToken,
+      body: { title: `${TEST_PREFIX}-TAR-SIN-FECHA` },
+    });
+    assert.equal(noDate.status, 422);
+    const badDate = await api('POST', '/api/tareas', {
+      token: st.userToken,
+      body: { title: `${TEST_PREFIX}-TAR-MALA-FECHA`, dueDate: '2026-02-30' },
+    });
+    assert.equal(badDate.status, 422);
+    const longDescription = await api('POST', '/api/tareas', {
+      token: st.userToken,
+      body: { title: `${TEST_PREFIX}-TAR-DESCRIPCION`, dueDate: '2026-12-31', description: 'x'.repeat(1001) },
+    });
+    assert.equal(longDescription.status, 422);
+    const unknown = await api('POST', '/api/tareas', {
+      token: st.userToken,
+      body: { title: `${TEST_PREFIX}-TAR-EXTRA`, dueDate: '2026-12-31', priority: 'alta' },
+    });
+    assert.equal(unknown.status, 422);
+
+    const badPatch = await api('PATCH', '/api/tareas/1', {
+      token: st.userToken,
+      body: { title: 'No permitido' },
+    });
+    assert.equal(badPatch.status, 422);
+    const notBoolean = await api('PATCH', '/api/tareas/1', {
+      token: st.userToken,
+      body: { completed: 'sí' },
+    });
+    assert.equal(notBoolean.status, 422);
+    const emptyPatch = await api('PATCH', '/api/tareas/1', {
+      token: st.userToken,
+      body: {},
+    });
+    assert.equal(emptyPatch.status, 422);
+  });
+
+  it('cada usuario gestiona sus propias tareas y las concluidas quedan al final', async () => {
+    const titleA = `${TEST_PREFIX}-TAR-A`;
+    const titleB = `${TEST_PREFIX}-TAR-B`;
+    const titleC = `${TEST_PREFIX}-TAR-C`;
+
+    const createB = await api('POST', '/api/tareas', {
+      token: st.userToken,
+      body: {
+        title: `  ${titleB}   con espacios  `,
+        description: 'Revisar el informe\nmensual.',
+        dueDate: '2027-01-15',
+      },
+    });
+    assert.equal(createB.status, 201);
+    assert.equal(createB.body.task.title, `${titleB} con espacios`);
+    assert.equal(createB.body.task.description, 'Revisar el informe\nmensual.');
+    assert.equal(createB.body.task.dueDate, '2027-01-15');
+    assert.equal(createB.body.task.completed, false);
+    assert.equal(createB.body.task.completedAt, null);
+    assert.equal(createB.body.task.userId, st.user.id);
+
+    const createA = await api('POST', '/api/tareas', {
+      token: st.userToken,
+      body: { title: titleA, description: '', dueDate: '2026-12-01' },
+    });
+    assert.equal(createA.status, 201);
+    assert.equal(createA.body.task.description, '');
+
+    const createC = await api('POST', '/api/tareas', {
+      token: st.userToken,
+      body: { title: titleC, dueDate: '2027-02-01' },
+    });
+    assert.equal(createC.status, 201);
+
+    // La administración también puede usar Tareas y tiene su propia lista.
+    const adminTask = await api('POST', '/api/tareas', {
+      body: { title: `${TEST_PREFIX}-TAR-ADMIN`, dueDate: '2026-12-20' },
+    });
+    assert.equal(adminTask.status, 201);
+
+    const list = await api('GET', '/api/tareas', { token: st.userToken });
+    assert.equal(list.status, 200);
+    assert.deepEqual(
+      list.body.items.map((item) => item.title),
+      [titleA, `${titleB} con espacios`, titleC],
+      'Las pendientes se ordenan por fecha ascendente',
+    );
+    assert.equal(list.body.items.some((item) => item.title === `${TEST_PREFIX}-TAR-ADMIN`), false);
+    assert.deepEqual(list.body.counts, { total: 3, pending: 3, completed: 0 });
+
+    const adminList = await api('GET', '/api/tareas');
+    assert.equal(adminList.status, 200);
+    assert.ok(adminList.body.items.some((item) => item.id === adminTask.body.task.id));
+    assert.equal(adminList.body.items.some((item) => item.id === createA.body.task.id), false);
+
+    // Ajenas o inexistentes: 404.
+    const foreign = await api('PATCH', `/api/tareas/${createA.body.task.id}`, {
+      body: { completed: true },
+    });
+    assert.equal(foreign.status, 404);
+    const foreignFromUser = await api('PATCH', `/api/tareas/${adminTask.body.task.id}`, {
+      token: st.userToken,
+      body: { completed: true },
+    });
+    assert.equal(foreignFromUser.status, 404);
+    const missing = await api('PATCH', '/api/tareas/999999999', {
+      token: st.userToken,
+      body: { completed: true },
+    });
+    assert.equal(missing.status, 404);
+    const badId = await api('PATCH', '/api/tareas/abc', {
+      token: st.userToken,
+      body: { completed: true },
+    });
+    assert.equal(badId.status, 404);
+
+    // Concluir una tarea temprana la manda al final de la lista.
+    const done = await api('PATCH', `/api/tareas/${createA.body.task.id}`, {
+      token: st.userToken,
+      body: { completed: true },
+    });
+    assert.equal(done.status, 200);
+    assert.equal(done.body.task.completed, true);
+    assert.ok(done.body.task.completedAt, 'Debe registrar la fecha de conclusión');
+
+    const ordered = await api('GET', '/api/tareas', { token: st.userToken });
+    assert.equal(ordered.status, 200);
+    assert.deepEqual(
+      ordered.body.items.map((item) => item.title),
+      [`${titleB} con espacios`, titleC, titleA],
+      'La concluida queda al final aunque su fecha sea anterior',
+    );
+    assert.equal(ordered.body.items[2].completed, true);
+    assert.deepEqual(ordered.body.counts, { total: 3, pending: 2, completed: 1 });
+
+    // Volver a pendiente la reinserta según su fecha y limpia completedAt.
+    const reopen = await api('PATCH', `/api/tareas/${createA.body.task.id}`, {
+      token: st.userToken,
+      body: { completed: false },
+    });
+    assert.equal(reopen.status, 200);
+    assert.equal(reopen.body.task.completed, false);
+    assert.equal(reopen.body.task.completedAt, null);
+    const afterReopen = await api('GET', '/api/tareas', { token: st.userToken });
+    assert.deepEqual(
+      afterReopen.body.items.map((item) => item.title),
+      [titleA, `${titleB} con espacios`, titleC],
+    );
+    assert.deepEqual(afterReopen.body.counts, { total: 3, pending: 3, completed: 0 });
+  });
+
+  it('el resumen para el indicador del Dock controla pendientes y fechas', async () => {
+    const isoDate = (offsetDays) => {
+      const date = new Date();
+      date.setDate(date.getDate() + offsetDays);
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+
+    assert.equal((await api('GET', '/api/tareas/summary', { token: null })).status, 401);
+
+    const before = await api('GET', '/api/tareas/summary', { token: st.userToken });
+    assert.equal(before.status, 200);
+    for (const key of ['total', 'pending', 'completed', 'overdue', 'dueToday']) {
+      assert.equal(typeof before.body[key], 'number', `El resumen debe incluir "${key}"`);
+    }
+    assert.equal(before.body.pending + before.body.completed, before.body.total);
+
+    const overdueTask = await api('POST', '/api/tareas', {
+      token: st.userToken,
+      body: { title: `${TEST_PREFIX}-TAR-VENCIDA`, dueDate: isoDate(-1) },
+    });
+    assert.equal(overdueTask.status, 201);
+    const todayTask = await api('POST', '/api/tareas', {
+      token: st.userToken,
+      body: { title: `${TEST_PREFIX}-TAR-HOY`, dueDate: isoDate(0) },
+    });
+    assert.equal(todayTask.status, 201);
+
+    const during = await api('GET', '/api/tareas/summary', { token: st.userToken });
+    assert.equal(during.status, 200);
+    assert.equal(during.body.pending, before.body.pending + 2);
+    assert.equal(during.body.overdue, before.body.overdue + 1);
+    assert.equal(during.body.dueToday, before.body.dueToday + 1);
+    assert.equal(during.body.completed, before.body.completed);
+
+    const list = await api('GET', '/api/tareas', { token: st.userToken });
+    assert.equal(list.body.counts.pending, during.body.pending);
+
+    const completed = await api('PATCH', `/api/tareas/${overdueTask.body.task.id}`, {
+      token: st.userToken,
+      body: { completed: true },
+    });
+    assert.equal(completed.status, 200);
+
+    const after = await api('GET', '/api/tareas/summary', { token: st.userToken });
+    assert.equal(after.status, 200);
+    assert.equal(after.body.pending, before.body.pending + 1);
+    assert.equal(after.body.overdue, before.body.overdue);
+    assert.equal(after.body.dueToday, before.body.dueToday + 1);
+    assert.equal(after.body.completed, before.body.completed + 1);
+
+    // El resumen es personal: la administración no ve estas tareas.
+    const adminSummary = await api('GET', '/api/tareas/summary');
+    assert.equal(adminSummary.status, 200);
+    assert.equal(typeof adminSummary.body.pending, 'number');
   });
 });

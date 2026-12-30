@@ -205,7 +205,7 @@ describe('PWA: manifest y service worker', () => {
     assert.match(code, /const INDEX_KEY = '\/index\.html';/);
     assert.match(code, /const CONFIG_KEY = '\/config\.js';/);
     const unique = [...new Set([...literals, '/index.html', '/config.js'])];
-    assert.ok(unique.length >= 48, `Se esperaban al menos 48 recursos precacheados, hay ${unique.length}`);
+    assert.ok(unique.length >= 54, `Se esperaban al menos 54 recursos precacheados, hay ${unique.length}`);
     assert.ok(unique.includes('/config.js'));
     for (const url of unique) {
       const res = await request(baseUrl + url);
