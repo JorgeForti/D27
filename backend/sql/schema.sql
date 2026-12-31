@@ -141,7 +141,7 @@ BEGIN
         N'Lista personal de tareas pendientes con nombre, descripción y fecha; las concluidas quedan al final.',
         N'tareas',
         N'1.0.0',
-        1, 1, 1, 1,
+        1, 1, 0, 1,
         860, 640, 540, 420,
         0, 0, 1
     );
@@ -444,6 +444,18 @@ BEGIN
         updated_at = SYSUTCDATETIME()
     WHERE id IN (N'sistema', N'tareas');
     INSERT INTO dbo.schema_migrations (id) VALUES (N'20261230-autostart-tareas');
+END;
+GO
+
+-- ───────────────────────────── Sin aplicaciones de arranque automático ─────────────────────────────
+-- Migración única: al entrar a la plataforma no se abre ninguna aplicación por
+-- defecto. La marca evita volver a imponerlo si luego se activa a mano.
+IF NOT EXISTS (SELECT 1 FROM dbo.schema_migrations WHERE id = N'20261231-autostart-none')
+BEGIN
+    UPDATE dbo.apps
+    SET auto_start = 0, updated_at = SYSUTCDATETIME()
+    WHERE auto_start = 1;
+    INSERT INTO dbo.schema_migrations (id) VALUES (N'20261231-autostart-none');
 END;
 GO
 

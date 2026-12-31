@@ -175,7 +175,8 @@ describe('Salud y bootstrap', () => {
     assert.equal(sistema.defaultHeight, 650);
     const tareas = body.apps.find((app) => app.id === 'tareas');
     assert.ok(tareas, 'La app «tareas» debe estar sembrada');
-    assert.equal(tareas.autoStart, true, 'Tareas es la app de arranque automático');
+    assert.equal(tareas.autoStart, false, 'Ninguna app arranca automáticamente de fábrica');
+    assert.ok(body.apps.every((app) => app.autoStart === false), 'Todas las apps tienen autoStart apagado');
     assert.equal(body.system.name, 'Dinamic OS');
     assert.match(body.system.version, VERSION_PATTERN);
     assert.equal(body.system.database.connected, true);
@@ -450,14 +451,13 @@ describe('Aplicaciones', () => {
     const fetched = (await api('GET', '/api/apps/sistema')).body;
     for (const [key, value] of Object.entries(APP_DEFAULTS)) assert.equal(fetched[key], value);
 
-    // Tareas es la única app con inicio automático de fábrica.
-    await api('PATCH', '/api/apps/tareas', { body: { autoStart: false, defaultWidth: 700 } });
+    // Ninguna app, tampoco Tareas, arranca automáticamente de fábrica.
+    await api('PATCH', '/api/apps/tareas', { body: { autoStart: true, defaultWidth: 700 } });
     const tareasReset = await api('POST', '/api/apps/tareas/reset', { body: {} });
     assert.equal(tareasReset.status, 200);
-    assert.equal(tareasReset.body.autoStart, true, 'Tareas debe abrirse automáticamente');
+    assert.equal(tareasReset.body.autoStart, false, 'Tareas no debe abrirse automáticamente de fábrica');
     for (const [key, value] of Object.entries(APP_DEFAULTS)) {
       let expected = value;
-      if (key === 'autoStart') expected = true;
       if (key === 'defaultWidth') expected = 860;
       if (key === 'defaultHeight') expected = 640;
       assert.equal(tareasReset.body[key], expected, `El campo ${key} de Tareas debe volver a su valor de fábrica`);
@@ -2031,7 +2031,7 @@ describe('Tareas (lista personal por usuario)', () => {
     assert.equal(app.defaultHeight, 640);
     assert.equal(app.minWidth, 540);
     assert.equal(app.minHeight, 420);
-    assert.equal(app.autoStart, true);
+    assert.equal(app.autoStart, false);
   });
 
   it('exige sesión para listar, crear o actualizar tareas', async () => {

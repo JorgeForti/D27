@@ -47,13 +47,14 @@ export const APP_DEFAULTS = Object.freeze({
 });
 
 /**
- * Valores de fábrica propios de cada aplicación. Tareas es la aplicación que
- * arranca automáticamente al entrar o reiniciar el escritorio; el resto no.
+ * Valores de fábrica propios de cada aplicación. Ninguna aplicación arranca
+ * automáticamente por defecto; el inicio automático se activa a mano desde
+ * SISTEMA › Aplicaciones.
  */
 export const APP_FACTORY_OVERRIDES = Object.freeze({
   charlas: Object.freeze({ autoStart: false, defaultHeight: 660, defaultWidth: 980 }),
   noticias: Object.freeze({ autoStart: false, defaultHeight: 680, defaultWidth: 900 }),
-  tareas: Object.freeze({ autoStart: true, defaultHeight: 640, defaultWidth: 860 }),
+  tareas: Object.freeze({ autoStart: false, defaultHeight: 640, defaultWidth: 860 }),
 });
 
 /** Valores de fábrica efectivos de una aplicación (base + propios de su id). */
